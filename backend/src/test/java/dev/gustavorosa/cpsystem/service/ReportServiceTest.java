@@ -37,6 +37,9 @@ class ReportServiceTest {
     private WhatsappStatsService whatsappStatsService;
 
     @Mock
+    private dev.gustavorosa.cpsystem.whatsapp.service.WhatsappMessageQueryService whatsappMessageQueryService;
+
+    @Mock
     private PdfReportGenerator pdfReportGenerator;
 
     @InjectMocks

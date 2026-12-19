@@ -325,3 +325,99 @@ export async function recalculateOverdueInterest(): Promise<RecalculateOverdueIn
   });
   return handleResponse<RecalculateOverdueInterestResult>(response);
 }
+
+// ==========================================
+// WHATSAPP MONITORING
+// ==========================================
+
+export interface WhatsappStatsSummary {
+  messagesSent: number;
+  messagesDelivered: number;
+  messagesRead: number;
+  repliesReceived: number;
+  debtorsContacted: number;
+  debtorsOverdue: number;
+  coveragePercent: number | null;
+  averageResponseSeconds: number | null;
+  installmentsPaidAfterContact: number;
+}
+
+export interface WhatsappContractStats {
+  paymentGroupId: number;
+  groupName: string;
+  payerName: string;
+  messagesSent: number;
+  messagesDelivered: number;
+  messagesRead: number;
+  repliesReceived: number;
+  firstContact: string | null;
+  lastContact: string | null;
+  daysSinceLastContact: number | null;
+  installmentsPaidAfterContact: number;
+}
+
+export interface WhatsappStats {
+  clientId: number;
+  from: string;
+  to: string;
+  summary: WhatsappStatsSummary;
+  contracts: WhatsappContractStats[];
+}
+
+export interface WhatsappMessageItem {
+  id: number;
+  paymentGroupId: number;
+  groupName: string;
+  payerName: string;
+  phone: string;
+  direction: 'OUT' | 'IN';
+  status: 'SENT' | 'DELIVERED' | 'READ';
+  sentAt: string;
+  deliveredAt: string | null;
+  readAt: string | null;
+}
+
+export interface WhatsappMessagesPage {
+  clientId: number;
+  from: string;
+  to: string;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  items: WhatsappMessageItem[];
+}
+
+export async function fetchWhatsappStats(
+  clientId: number,
+  from: string,
+  to: string
+): Promise<WhatsappStats> {
+  const params = new URLSearchParams({ from, to });
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/clients/${clientId}/whatsapp-stats?${params.toString()}`
+  );
+  return handleResponse<WhatsappStats>(response);
+}
+
+export async function fetchWhatsappMessages(
+  clientId: number,
+  filters: {
+    from: string;
+    to: string;
+    paymentGroupId?: number;
+    direction?: 'OUT' | 'IN';
+    page?: number;
+    size?: number;
+  }
+): Promise<WhatsappMessagesPage> {
+  const params = new URLSearchParams({ from: filters.from, to: filters.to });
+  if (filters.paymentGroupId) params.append('paymentGroupId', String(filters.paymentGroupId));
+  if (filters.direction) params.append('direction', filters.direction);
+  params.append('page', String(filters.page ?? 0));
+  params.append('size', String(filters.size ?? 50));
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/clients/${clientId}/whatsapp-messages?${params.toString()}`
+  );
+  return handleResponse<WhatsappMessagesPage>(response);
+}

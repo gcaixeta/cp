@@ -11,7 +11,10 @@ import dev.gustavorosa.cpsystem.exception.ReportGenerationException;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
+import dev.gustavorosa.cpsystem.whatsapp.dto.WhatsappMessagesResponse;
 import dev.gustavorosa.cpsystem.whatsapp.dto.WhatsappStatsResponse;
+import dev.gustavorosa.cpsystem.whatsapp.model.MessageDirection;
+import dev.gustavorosa.cpsystem.whatsapp.service.WhatsappStatsService;
 import lombok.extern.slf4j.Slf4j;
 import org.jfree.chart.ChartFactory;
 import org.jfree.chart.JFreeChart;
@@ -34,8 +37,11 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Locale;
+import java.util.*;
+import java.util.List;
 
 @Component
 @Slf4j
@@ -74,6 +80,7 @@ public class PdfReportGenerator {
             addSummaryCards(document, data);
             addCharts(document, data);
             addWhatsappSection(document, data);
+            addWhatsappHistorySection(document, data);
             addPaymentsTable(document, data);
 
             document.close();
@@ -371,6 +378,70 @@ public class PdfReportGenerator {
                             : " parcelas foram pagas ap\u00f3s o contato de cobran\u00e7a no per\u00edodo."), BODY_FONT);
             conv.setSpacingBefore(8);
             document.add(conv);
+        }
+        addSeparator(document);
+    }
+
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DATE_TIME_SHORT_FMT = DateTimeFormatter.ofPattern("dd/MM HH:mm");
+
+    private void addWhatsappHistorySection(Document document, MonthlyReportData data) throws DocumentException {
+        List<WhatsappMessagesResponse.Item> messages = data.whatsappMessages();
+        if (messages == null || messages.isEmpty()) {
+            return;
+        }
+        ZoneId zone = WhatsappStatsService.ZONE;
+
+        Paragraph sectionTitle = new Paragraph("Hist\u00f3rico de contatos via WhatsApp", SUBTITLE_FONT);
+        sectionTitle.setSpacingBefore(10);
+        sectionTitle.setKeepTogether(true);
+        document.add(sectionTitle);
+
+        // Group by contract keeping chronological order of the first message of each contract
+        Map<Long, List<WhatsappMessagesResponse.Item>> byGroup = new LinkedHashMap<>();
+        for (WhatsappMessagesResponse.Item m : messages) {
+            byGroup.computeIfAbsent(m.paymentGroupId(), k -> new ArrayList<>()).add(m);
+        }
+
+        for (List<WhatsappMessagesResponse.Item> list : byGroup.values()) {
+            list.sort(Comparator.comparing(WhatsappMessagesResponse.Item::sentAt)
+                    .thenComparing(WhatsappMessagesResponse.Item::id, Comparator.nullsLast(Comparator.naturalOrder())));
+            WhatsappMessagesResponse.Item first = list.get(0);
+            String name = first.groupName() != null && !first.groupName().isBlank()
+                    ? first.groupName() : "Contrato " + first.paymentGroupId();
+            if (first.payerName() != null && !first.payerName().isBlank()) {
+                name = name + " - " + first.payerName();
+            }
+
+            PdfPTable table = new PdfPTable(5);
+            table.setWidthPercentage(100);
+            table.setSpacingBefore(10);
+            table.setWidths(new float[]{1.2f, 0.9f, 1.8f, 1.5f, 1.5f});
+            table.setHeaderRows(2);
+            table.setSplitLate(false);
+
+            // Row 0: contract sub-heading (repeats on every page together with the column header)
+            PdfPCell titleCell = new PdfPCell(new Phrase("Contrato / Pagador: " + name, SUBTITLE_FONT));
+            titleCell.setColspan(5);
+            titleCell.setBorder(PdfPCell.NO_BORDER);
+            titleCell.setPaddingLeft(0);
+            titleCell.setPaddingBottom(4);
+            table.addCell(titleCell);
+            addTableHeader(table, "Data", "Hora", "Tipo", "Entregue em", "Lida em");
+
+            boolean alternate = false;
+            for (WhatsappMessagesResponse.Item m : list) {
+                Color bg = alternate ? LIGHT_BG : Color.WHITE;
+                ZonedDateTime sent = m.sentAt().atZone(zone);
+                boolean out = m.direction() == MessageDirection.OUT;
+                addTableCell(table, sent.format(DATE_FMT), bg);
+                addTableCell(table, sent.format(TIME_FMT), bg);
+                addTableCell(table, out ? "Enviada" : "Resposta do devedor", bg);
+                addTableCell(table, out && m.deliveredAt() != null ? m.deliveredAt().atZone(zone).format(DATE_TIME_SHORT_FMT) : "\u2014", bg);
+                addTableCell(table, out && m.readAt() != null ? m.readAt().atZone(zone).format(DATE_TIME_SHORT_FMT) : "\u2014", bg);
+                alternate = !alternate;
+            }
+            document.add(table);
         }
         addSeparator(document);
     }
