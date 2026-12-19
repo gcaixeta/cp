@@ -6,6 +6,7 @@ import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
+import dev.gustavorosa.cpsystem.whatsapp.service.WhatsappStatsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -31,6 +32,9 @@ class ReportServiceTest {
 
     @Mock
     private PaymentRepository paymentRepository;
+
+    @Mock
+    private WhatsappStatsService whatsappStatsService;
 
     @Mock
     private PdfReportGenerator pdfReportGenerator;

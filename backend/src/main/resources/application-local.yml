@@ -36,3 +36,10 @@ bank:
       path: ${INTER_CERTIFICATE_PATH:}
       password: ${INTER_CERTIFICATE_PASSWORD:}
     scopes: "boleto-cobranca.read boleto-cobranca.write"
+
+# WhatsApp (Evolution API) - local development
+whatsapp:
+  api-url: ${EVOLUTION_API_URL:http://localhost:8085}
+  api-key: ${EVOLUTION_API_KEY:dev-api-key}
+  instance: ${EVOLUTION_INSTANCE:cp-dev}
+  webhook-token: ${EVOLUTION_WEBHOOK_TOKEN:dev-webhook-token}

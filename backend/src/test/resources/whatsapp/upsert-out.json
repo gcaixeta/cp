@@ -1,0 +1,19 @@
+{
+  "event": "messages.upsert",
+  "instance": "cp-prod",
+  "data": {
+    "key": {"remoteJid": "5511987654321@s.whatsapp.net", "fromMe": true, "id": "3EB0A1B2C3D4E5F60718"},
+    "pushName": "Carol",
+    "status": "SERVER_ACK",
+    "message": {"conversation": "texto que nunca deve ser lido"},
+    "messageType": "conversation",
+    "messageTimestamp": 1717689097,
+    "instanceId": "b3b2c1d0-0000-4000-8000-000000000001",
+    "source": "android"
+  },
+  "destination": "https://api.example.com/v1/whatsapp/webhook",
+  "date_time": "2024-06-06T12:31:37.000Z",
+  "sender": "5511900000000@s.whatsapp.net",
+  "server_url": "https://evolution.example.com",
+  "apikey": "REDACTED"
+}

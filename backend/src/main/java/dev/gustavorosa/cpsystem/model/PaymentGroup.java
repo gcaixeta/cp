@@ -31,6 +31,9 @@ public class PaymentGroup {
     @Column(name = "payer_phone", length = 20)
     private String payerPhone;
 
+    @Column(name = "payer_phone_e164", length = 20)
+    private String payerPhoneE164;
+
     @Column(name = "total_installments", nullable = false)
     private Integer totalInstallments;
 
@@ -45,4 +48,11 @@ public class PaymentGroup {
 
     @Column(name = "observation")
     private String observation;
+
+    @PrePersist
+    @PreUpdate
+    void syncPayerPhoneE164() {
+        this.payerPhoneE164 = dev.gustavorosa.cpsystem.whatsapp.service.PhoneNormalizer
+                .normalize(this.payerPhone).orElse(null);
+    }
 }

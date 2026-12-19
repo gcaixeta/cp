@@ -1,0 +1,40 @@
+package dev.gustavorosa.cpsystem.whatsapp.repository;
+
+import dev.gustavorosa.cpsystem.whatsapp.model.MessageDirection;
+import dev.gustavorosa.cpsystem.whatsapp.model.MessageStatus;
+import dev.gustavorosa.cpsystem.whatsapp.model.WhatsappMessage;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface WhatsappMessageRepository extends JpaRepository<WhatsappMessage, Long> {
+
+    Optional<WhatsappMessage> findByExternalId(String externalId);
+
+    List<WhatsappMessage> findByPaymentGroupIdAndSentAtBetweenOrderBySentAtAsc(Long paymentGroupId, Instant from, Instant to);
+
+    List<WhatsappMessage> findByPaymentGroupIdInAndSentAtBetweenOrderBySentAtAsc(Collection<Long> paymentGroupIds, Instant from, Instant to);
+
+    long countByPaymentGroupIdAndDirectionAndSentAtBetween(Long paymentGroupId, MessageDirection direction, Instant from, Instant to);
+
+    long countByPaymentGroupIdAndDirectionAndStatusAndSentAtBetween(Long paymentGroupId, MessageDirection direction, MessageStatus status, Instant from, Instant to);
+
+    /** Messages (with their payment group) of a client's contracts in [from, to), oldest first. Messages without group are ignored. */
+    @Query("SELECT m FROM WhatsappMessage m JOIN FETCH m.paymentGroup g " +
+           "WHERE g.client.id = :clientId AND m.sentAt >= :from AND m.sentAt < :to ORDER BY m.sentAt ASC, m.id ASC")
+    List<WhatsappMessage> findByClientAndPeriod(@Param("clientId") Long clientId,
+                                                @Param("from") Instant from, @Param("to") Instant to);
+
+    /** Per group: [groupId, latest OUT sentAt before {@code before}] for the client's contracts. */
+    @Query("SELECT m.paymentGroup.id, MAX(m.sentAt) FROM WhatsappMessage m " +
+           "WHERE m.paymentGroup.client.id = :clientId AND m.direction = dev.gustavorosa.cpsystem.whatsapp.model.MessageDirection.OUT " +
+           "AND m.sentAt < :before GROUP BY m.paymentGroup.id")
+    List<Object[]> findLastOutBefore(@Param("clientId") Long clientId, @Param("before") Instant before);
+}

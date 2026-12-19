@@ -42,3 +42,10 @@ bank:
       path: ${INTER_CERTIFICATE_PATH:classpath:certs/inter-cert.p12}
       password: ${INTER_CERTIFICATE_PASSWORD:}
     scopes: "boleto-cobranca.read boleto-cobranca.write"
+
+# WhatsApp monitoring via Evolution API v2 webhooks
+whatsapp:
+  api-url: ${EVOLUTION_API_URL:}
+  api-key: ${EVOLUTION_API_KEY:}
+  instance: ${EVOLUTION_INSTANCE:}
+  webhook-token: ${EVOLUTION_WEBHOOK_TOKEN:}
