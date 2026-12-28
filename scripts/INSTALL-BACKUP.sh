@@ -226,7 +226,7 @@ echo "  2. Verificar S3: aws s3 ls s3://$bucket_name/"
 echo "  3. Ver logs: tail -f /var/log/cpsystem-backup.log"
 echo "  4. Testar restore: ./scripts/restore-db.sh"
 echo ""
-echo "Documentação completa: scripts/BACKUP-README.md"
+echo "Documentação completa: docs/backup.md"
 echo ""
 
 # Criar arquivo de configuração

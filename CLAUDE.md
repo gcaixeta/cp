@@ -20,10 +20,10 @@ npm run lint     # Run ESLint
 
 ```bash
 # Run with different profiles
-./mvnw spring-boot:run -Dspring.profiles.active=local     # Mock mode (no external deps)
-./mvnw spring-boot:run -Dspring.profiles.active=dev       # Dev with real DB
-./mvnw spring-boot:run -Dspring.profiles.active=sandbox   # Banco Inter sandbox
-./mvnw spring-boot:run -Dspring.profiles.active=prod      # Production
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local     # Mock mode (no external deps)
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev       # Dev with real DB
+./mvnw spring-boot:run -Dspring-boot.run.profiles=sandbox   # Banco Inter sandbox
+./mvnw spring-boot:run -Dspring-boot.run.profiles=prod      # Production
 
 ./mvnw clean package                        # Build JAR
 ./mvnw test                                 # Run all tests
@@ -33,10 +33,12 @@ npm run lint     # Run ESLint
 
 ### Docker (full stack)
 
+Production does not build on the server: `.github/workflows/docker.yml` pushes images to GHCR on `main`, and the VPS runs `./scripts/docker-manage.sh deploy [sha]`. See `docs/deploy.md`.
+
 ```bash
-docker-compose up -d       # Start all services
-docker-compose down        # Stop all services
-docker-compose logs -f backend   # Tail backend logs
+docker compose up -d --build   # Start all services
+docker compose down            # Stop all services
+docker compose logs -f backend  # Tail backend logs
 ```
 
 ## Architecture
@@ -44,6 +46,8 @@ docker-compose logs -f backend   # Tail backend logs
 ```
 Nginx (80/443) → Frontend (3000) + Backend (8080) → PostgreSQL
                                   Backend → Banco Inter API (OAuth2/SSL)
+WhatsApp ↔ Evolution API → Backend (webhook, monitoring only: nothing is sent)
+Promtail → Loki → Grafana (logs of all containers)
 ```
 
 **Frontend**: Next.js 16 App Router, React 19, Tailwind CSS v4, shadcn/ui (Radix UI), React Hook Form + Zod, TypeScript.
@@ -74,7 +78,7 @@ Client (borrower/customer)
 `PaymentStatus`: `PENDING` → `PAID` / `PAID_LATE` / `OVERDUE`. A scheduled job runs daily to mark unpaid past-due payments as `OVERDUE` and recalculates `overdueValue` with late fees and interest.
 
 ### Frontend API Client
-`lib/api.ts` is the single API client — all HTTP calls go through it. It handles auth headers, 401 token refresh, and typed responses. `lib/auth.ts` manages JWT in localStorage. `components/auth-guard.tsx` wraps protected routes.
+`lib/api.ts` is the single API client — all HTTP calls go through it. It handles auth headers, token refresh on 401 (currently never triggered: the API answers 403), and typed responses. `lib/auth.ts` manages JWT in localStorage. `components/auth-guard.tsx` wraps protected routes.
 
 ### UI Components (shadcn/ui)
 This project uses **shadcn/ui** as the primary component library. Always follow these rules:
@@ -90,7 +94,7 @@ This project uses **shadcn/ui** as the primary component library. Always follow 
 | Profile | DB | Boleto | Use Case |
 |---------|-----|--------|----------|
 | `local` | PostgreSQL (via env vars) | Mock (instant, no creds needed) | Local dev |
-| `dev` | PostgreSQL | Mock | Dev with real DB |
+| `dev` | PostgreSQL | Banco Inter unless `BANK_MOCK_ENABLED=true` | Dev with real DB |
 | `sandbox` | PostgreSQL | Banco Inter sandbox | Integration testing |
 | `prod` | PostgreSQL | Banco Inter production | Production |
 
@@ -114,6 +118,10 @@ INTER_CLIENT_ID, INTER_CLIENT_SECRET
 INTER_CERTIFICATE_PATH, INTER_CERTIFICATE_PASSWORD
 BANK_MOCK_ENABLED
 ```
+
+## Documentation
+
+Human docs live in `docs/` (Portuguese), with Mermaid diagrams in `docs/arquitetura.md`. When changing a flow, endpoint, env var or deploy step, update the matching doc in the same change.
 
 ## Important Files
 

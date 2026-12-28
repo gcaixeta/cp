@@ -9,7 +9,7 @@ nada extra ao adicionar um novo serviço ao `docker-compose.yml`.
 ## Subir a stack
 
 ```bash
-docker-compose up -d loki promtail grafana
+docker compose up -d loki promtail grafana
 ```
 
 ## Acessar o Grafana
@@ -31,7 +31,7 @@ Connections → Data sources → Add data source → Loki → URL: `http://loki:
 ```logql
 {service="backend"}                  # todos os logs do backend
 {service="nginx"}                    # access/error log do Nginx
-{service="frontend"}                 # logs do Next.js (server-side + erros client-side)
+{service="frontend"}                 # logs do Next.js (server-side)
 {service="backend"} |= "ERROR"       # só erros do backend
 {service="backend"} | json | level="ERROR"   # filtra pelo campo JSON `level`
 ```
@@ -40,3 +40,8 @@ Connections → Data sources → Add data source → Loki → URL: `http://loki:
 
 Controlada por `LOKI_RETENTION_DAYS` no `.env` (padrão 30 dias). A compactação/expurgo roda
 automaticamente via o componente `compactor` do Loki.
+
+## Limitação conhecida
+
+Os erros capturados no navegador ainda não chegam ao Loki em produção. O frontend os envia para
+`/api/client-log`, mas o Nginx encaminha todo `/api/` ao backend, que recusa a requisição.
