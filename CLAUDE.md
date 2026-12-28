@@ -78,7 +78,7 @@ Client (borrower/customer)
 `PaymentStatus`: `PENDING` → `PAID` / `PAID_LATE` / `OVERDUE`. A scheduled job runs daily to mark unpaid past-due payments as `OVERDUE` and recalculates `overdueValue` with late fees and interest.
 
 ### Frontend API Client
-`lib/api.ts` is the single API client — all HTTP calls go through it. It handles auth headers, token refresh on 401 (currently never triggered: the API answers 403), and typed responses. `lib/auth.ts` manages JWT in localStorage. `components/auth-guard.tsx` wraps protected routes.
+`lib/api.ts` is the single API client — all HTTP calls go through it. It handles auth headers, 401 token refresh, and typed responses. `lib/auth.ts` manages JWT in localStorage. `components/auth-guard.tsx` wraps protected routes.
 
 ### UI Components (shadcn/ui)
 This project uses **shadcn/ui** as the primary component library. Always follow these rules:

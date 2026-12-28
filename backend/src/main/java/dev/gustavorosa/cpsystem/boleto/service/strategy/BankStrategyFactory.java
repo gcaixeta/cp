@@ -1,5 +1,6 @@
 package dev.gustavorosa.cpsystem.boleto.service.strategy;
 
+import dev.gustavorosa.cpsystem.boleto.exception.BankNotSupportedException;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +21,7 @@ public class BankStrategyFactory {
     public BankBoletoStrategy getStrategy(BankType bankType) {
         BankBoletoStrategy strategy = strategies.get(bankType);
         if (strategy == null) {
-            throw new IllegalArgumentException("Banco não suportado: " + bankType);
+            throw new BankNotSupportedException("Banco não suportado: " + bankType);
         }
         return strategy;
     }

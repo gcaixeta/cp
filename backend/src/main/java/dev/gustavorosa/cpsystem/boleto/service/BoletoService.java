@@ -3,6 +3,7 @@ package dev.gustavorosa.cpsystem.boleto.service;
 import dev.gustavorosa.cpsystem.boleto.dto.BankApiResponse;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoResponse;
+import dev.gustavorosa.cpsystem.boleto.exception.BankNotSupportedException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoAlreadyExistsException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoGenerationException;
 import dev.gustavorosa.cpsystem.boleto.model.Boleto;
@@ -36,7 +37,8 @@ public class BoletoService {
         this.bankStrategyFactory = bankStrategyFactory;
     }
     
-    @Transactional
+    // Thrown before anything is written; must not roll back the contract being created by the caller
+    @Transactional(noRollbackFor = {BoletoGenerationException.class, BoletoAlreadyExistsException.class})
     public BoletoResponse generateBoletoForPayment(Long paymentId, BankType bankType) {
         log.info("Iniciando geração de boleto para payment {} no banco {}", paymentId, bankType);
         
@@ -61,15 +63,12 @@ public class BoletoService {
             .payerDocument(payment.getPayerDocument())
             .payerPhone(payment.getPaymentGroup().getPayerPhone())
             .description(payment.getPaymentGroup().getGroupName())
-            .lateFeeRate(payment.getClient().getLateFeeRate())
-            .monthlyInterestRate(payment.getClient().getMonthlyInterestRate())
+            .lateFeeRate(payment.getPaymentGroup().getLateFeeRate())
+            .monthlyInterestRate(payment.getPaymentGroup().getMonthlyInterestRate())
             .build();
         
-        // 5. Selecionar estratégia do banco
-        BankBoletoStrategy strategy = bankStrategyFactory.getStrategy(bankType);
-        
-        // 6. Gerar boleto na API do banco
-        BankApiResponse bankResponse = strategy.generateBoleto(request);
+        // 5 e 6. Selecionar a estratégia do banco e gerar o boleto
+        BankApiResponse bankResponse = callBank(bankType, request);
         
         // 7. Salvar registro no banco de dados
         Boleto boleto = Boleto.builder()
@@ -129,6 +128,18 @@ public class BoletoService {
         
         // Tentar gerar novamente
         return generateBoletoForPayment(paymentId, bankType);
+    }
+    
+    /** An unsupported bank is recorded as an ERROR boleto, like any other bank failure, so it can be retried. */
+    private BankApiResponse callBank(BankType bankType, BoletoRequest request) {
+        BankBoletoStrategy strategy;
+        try {
+            strategy = bankStrategyFactory.getStrategy(bankType);
+        } catch (BankNotSupportedException e) {
+            log.warn("Boleto não gerado para payment {}: {}", request.getPaymentId(), e.getMessage());
+            return BankApiResponse.builder().success(false).errorMessage(e.getMessage()).build();
+        }
+        return strategy.generateBoleto(request);
     }
     
     private void validatePayment(Payment payment) {

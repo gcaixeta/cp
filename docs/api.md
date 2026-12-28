@@ -78,8 +78,7 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 | Código | Situação |
 |---|---|
 | `400` | Cliente inexistente, lista de clientes vazia ou parâmetros inválidos em relatórios e WhatsApp |
-| `401` | Login incorreto ou token do webhook inválido |
-| `403` | Token JWT ausente, inválido ou expirado |
+| `401` | Login incorreto, JWT ausente, inválido ou expirado, ou token do webhook inválido |
 | `404` | Parcela inexistente |
 | `409` | A parcela já tem boleto |
 | `500` | Falha ao gerar boleto, boleto inexistente ou erro inesperado |

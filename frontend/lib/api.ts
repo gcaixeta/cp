@@ -100,12 +100,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return text as unknown as T;
 }
 
-// Flag to prevent multiple concurrent refresh attempts
-let isRefreshing = false;
-let refreshPromise: Promise<string | null> | null = null;
-
 // Wrapper that handles 401 with automatic token refresh and retry
 async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
+  const sentToken = getAuthToken();
   const response = await fetch(url, {
     ...options,
     headers: getAuthHeaders(),
@@ -115,15 +112,9 @@ async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Re
     return response;
   }
 
-  // Avoid multiple concurrent refresh calls
-  if (!isRefreshing) {
-    isRefreshing = true;
-    refreshPromise = refreshAuthToken();
-  }
-
-  const newToken = await refreshPromise;
-  isRefreshing = false;
-  refreshPromise = null;
+  // Another request may have already renewed the token while this one was in flight
+  const currentToken = getAuthToken();
+  const newToken = currentToken !== sentToken ? currentToken : await refreshAuthToken();
 
   if (!newToken) {
     logout();

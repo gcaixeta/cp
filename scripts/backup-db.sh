@@ -7,7 +7,7 @@
 # PostgreSQL e envia para o S3
 #############################################
 
-set -e  # Exit on error
+set -eo pipefail  # Sai em erro, inclusive do pg_dump dentro do pipe
 
 # ==========================================
 # CARREGAR VARIÁVEIS DE AMBIENTE
@@ -21,10 +21,10 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 if [ -f "$PROJECT_ROOT/.env" ]; then
     echo "[INFO] Carregando variáveis de $PROJECT_ROOT/.env"
     # Carregar apenas variáveis específicas necessárias para backup
-    export $(grep -E "^(POSTGRES_|DB_|AWS_|S3_)" "$PROJECT_ROOT/.env" | grep -v '^#' | xargs)
+    export $(grep -E "^(POSTGRES_|DB_|AWS_|S3_|RETENTION_DAYS=|LOCAL_RETENTION_DAYS=)" "$PROJECT_ROOT/.env" | grep -v '^#' | xargs)
 elif [ -f "$PROJECT_ROOT/env.production" ]; then
     echo "[INFO] Carregando variáveis de $PROJECT_ROOT/env.production"
-    export $(grep -E "^(POSTGRES_|DB_|AWS_|S3_)" "$PROJECT_ROOT/env.production" | grep -v '^#' | xargs)
+    export $(grep -E "^(POSTGRES_|DB_|AWS_|S3_|RETENTION_DAYS=|LOCAL_RETENTION_DAYS=)" "$PROJECT_ROOT/env.production" | grep -v '^#' | xargs)
 fi
 
 # ==========================================
@@ -76,7 +76,7 @@ check_dependencies() {
     fi
     
     # Verificar container PostgreSQL
-    if ! docker ps | grep -q "$DB_CONTAINER"; then
+    if [ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" != "true" ]; then
         error "Container PostgreSQL '$DB_CONTAINER' não está rodando"
     fi
     
@@ -104,6 +104,7 @@ perform_backup() {
         log "Backup criado com sucesso! Tamanho: $file_size"
         CURRENT_BACKUP_PATH="$backup_path"
     else
+        rm -f "$backup_path"
         error "Falha ao criar backup do banco de dados"
     fi
 }
@@ -178,12 +179,16 @@ verify_backup() {
     log "Verificando integridade do backup..."
     
     # Testar se o arquivo gzip é válido
-    if gzip -t "$backup_path" 2>/dev/null; then
-        log "Arquivo de backup válido ✓"
-        return 0
-    else
+    if ! gzip -t "$backup_path" 2>/dev/null; then
         error "Arquivo de backup está corrompido!"
     fi
+    
+    # O pg_dump grava esta linha só quando termina com sucesso
+    if ! gunzip -c "$backup_path" | tail -n 20 | grep "PostgreSQL database dump complete" > /dev/null; then
+        error "Backup incompleto: o dump não chegou ao fim"
+    fi
+    
+    log "Arquivo de backup válido ✓"
 }
 
 show_summary() {

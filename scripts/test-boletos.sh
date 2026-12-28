@@ -151,9 +151,9 @@ echo ""
 cd "$BACKEND_DIR"
 
 # Iniciar o backend com o profile correto
-log_info "Executando: ./mvnw spring-boot:run -Dspring.profiles.active=$PROFILE"
+log_info "Executando: ./mvnw spring-boot:run -Dspring-boot.run.profiles=$PROFILE"
 echo ""
 
-./mvnw spring-boot:run -Dspring.profiles.active=$PROFILE
+./mvnw spring-boot:run -Dspring-boot.run.profiles=$PROFILE
 
 log_success "Backend finalizado"

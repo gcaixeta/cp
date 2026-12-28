@@ -29,7 +29,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest loginRequest) {
-        log.info("[Entry - AuthController.login] - Logging in user: {}", loginRequest);
+        log.info("[Entry - AuthController.login] - Logging in user: {}", loginRequest.getEmail());
         
         // Validate credentials against environment variables
         if (!validEmail.equals(loginRequest.getEmail()) || 

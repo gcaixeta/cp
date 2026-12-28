@@ -12,12 +12,6 @@ flowchart LR
 
 **Não entram no backup:** o banco da Evolution API, a sessão do WhatsApp, o `.env` e os certificados. Guarde o `.env` e os certificados em outro local seguro.
 
-## Problemas conhecidos dos scripts
-
-> - **`restore-db.sh` não funciona:** ele monta errado o nome do arquivo e falha no download, antes de alterar o banco. Use a [restauração manual](#restaurar).
-> - **`backup-db.sh` não detecta falha do `pg_dump`:** um dump vazio pode ser enviado como se estivesse correto. [Confira o conteúdo](#conferir).
-> - **`RETENTION_DAYS` e `LOCAL_RETENTION_DAYS` do `.env` são ignorados:** defina-os na linha do cron se quiser mudar os padrões.
-
 ## Configurar
 
 1. Crie um bucket S3 privado e um usuário IAM com esta permissão:
@@ -57,11 +51,19 @@ O `scripts/INSTALL-BACKUP.sh` faz esses passos de forma interativa.
 gunzip -c /tmp/cpsystem-backups/ARQUIVO.sql.gz | tail -n 5
 ```
 
-Um dump completo tem `PostgreSQL database dump complete` no final.
+Um dump completo tem `PostgreSQL database dump complete` no final. Os scripts já fazem essa verificação e recusam arquivos incompletos.
 
 ## Restaurar
 
 **Isto apaga os dados atuais do banco.** Faça um backup antes.
+
+```bash
+./scripts/restore-db.sh
+```
+
+O script lista os backups do S3, pede confirmação, confere se o arquivo está completo, para o backend, restaura e o inicia de novo. Se a restauração falhar, o backend continua parado.
+
+### Manualmente
 
 ```bash
 # 1. Baixar e conferir

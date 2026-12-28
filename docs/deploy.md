@@ -141,7 +141,7 @@ gunzip -c migracao.sql.gz | tail -n 5     # deve ter "dump complete"
 scp migracao.sql.gz usuario@servidor-novo:~/cp/
 ```
 
-No servidor novo, suba só o banco com `docker compose up -d postgres` e siga a [restauração](backup.md#restaurar) a partir do passo 2, sem o último comando: o deploy sobe o backend. O WhatsApp precisa ser pareado de novo.
+No servidor novo, suba só o banco com `docker compose up -d postgres` e siga a [restauração manual](backup.md#manualmente) a partir do passo 2, sem o último comando: o deploy sobe o backend. O WhatsApp precisa ser pareado de novo.
 
 ## Variáveis de ambiente
 

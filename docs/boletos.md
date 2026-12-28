@@ -63,7 +63,11 @@ As variáveis de banco também são necessárias: veja [desenvolvimento.md](dese
 | Situação | Resultado |
 |---|---|
 | O banco recusa ou está fora do ar | O contrato é criado e o boleto fica com `ERROR` e a mensagem do erro |
-| Banco do cliente sem suporte (Itaú, Bradesco, Banco do Brasil) | Erro 500, e **o contrato não é criado** |
+| Banco do cliente sem suporte (Itaú, Bradesco, Banco do Brasil) | O contrato é criado e o boleto fica com `ERROR` |
+| Faltam dados do pagador | O contrato é criado, sem registro de boleto; o motivo fica no log |
+| Boleto emitido, mas a consulta do código de barras falha | Fica `GENERATED` sem código de barras. Não é `ERROR` para evitar uma segunda cobrança |
+
+O `bank_boleto_id` guarda o `codigoSolicitacao` do Inter, usado para localizar a cobrança no banco.
 
 Para tentar de novo um boleto com `ERROR`:
 
@@ -83,8 +87,8 @@ docker exec cpsystem-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
 
 - O frontend ainda não mostra o boleto: código de barras e PDF só estão disponíveis pela API.
 - O pagamento do boleto não é detectado. A parcela precisa ser marcada como paga manualmente.
-- Multa e juros do boleto vêm do cadastro do **cliente**, enquanto o valor em atraso do sistema usa as taxas do **contrato**. Se forem diferentes, os valores divergem.
-- Teste no sandbox antes de emitir em produção. O código espera `nossoNumero` na resposta da emissão, e isso precisa ser confirmado com a versão atual da API do banco.
+- **O endereço do pagador não é enviado**, porque o sistema não o cadastra. O SDK oficial do Inter envia endereço, cidade, UF e CEP, e o banco provavelmente recusará a emissão sem eles.
+- A integração segue o [SDK oficial](https://github.com/inter-co/pj-sdk-python), mas ainda não foi testada com credenciais reais. Valide no sandbox antes de usar em produção.
 
 ## Adicionar um banco
 

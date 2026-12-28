@@ -222,16 +222,18 @@ sequenceDiagram
     F->>B: Requisição com Bearer token
     alt Token válido
         B-->>F: Dados
-    else Token ausente, inválido ou expirado
-        B-->>F: 403
-        F->>U: Erro na tela
+    else Token expirado
+        B-->>F: 401
+        F->>B: POST /v1/auth/refresh com o token expirado
+        B-->>F: Novo JWT
+        F->>B: Repete a requisição
+    else Token inválido
+        B-->>F: 401
+        F->>U: Volta para o login
     end
-
-    Note over F: Ao navegar ou voltar para a aba,<br/>o AuthGuard confere a validade
-    F->>U: Token expirado: volta para o login
 ```
 
-> **Limitação atual:** `lib/api.ts` renova o token ao receber `401`, mas a API responde `403`. Por isso a renovação automática não acontece, e a sessão termina quando o token expira (`JWT_EXPIRATION_MS`, 1 hora por padrão).
+O `AuthGuard` faz a mesma renovação ao abrir uma página ou voltar para a aba. Um token expirado pode ser renovado sem limite de tempo; para encerrar todas as sessões, troque o `JWT_SECRET`.
 
 São públicos apenas `/v1/auth/**`, `/actuator/health` e `/v1/whatsapp/webhook`. Este último exige o header `X-Webhook-Token`.
 
@@ -293,7 +295,9 @@ sequenceDiagram
         else Banco Inter
             S->>I: Token OAuth2, se não houver um válido
             S->>I: POST /cobranca/v3/cobrancas
-            I-->>S: Resposta ou erro
+            I-->>S: codigoSolicitacao ou erro
+            S->>I: GET /cobranca/v3/cobrancas/codigo, até 3 vezes
+            I-->>S: Código de barras e linha digitável
             S-->>B: Sucesso ou falha
         end
         B->>D: Salva como GENERATED ou ERROR

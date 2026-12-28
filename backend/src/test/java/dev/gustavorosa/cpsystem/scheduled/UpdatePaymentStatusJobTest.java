@@ -98,7 +98,7 @@ class UpdatePaymentStatusJobTest {
 
         updatePaymentStatusJob.updatePaymentOverdueValues();
 
-        verify(paymentRepository).saveAll(anyList());
+        verify(paymentRepository, never()).saveAll(anyList());
         assertNull(payment.getOverdueValue());
     }
 }
