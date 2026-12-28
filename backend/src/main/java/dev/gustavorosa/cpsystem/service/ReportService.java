@@ -6,6 +6,10 @@ import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
+import dev.gustavorosa.cpsystem.whatsapp.dto.WhatsappStatsResponse;
+import dev.gustavorosa.cpsystem.whatsapp.dto.WhatsappMessagesResponse;
+import dev.gustavorosa.cpsystem.whatsapp.service.WhatsappMessageQueryService;
+import dev.gustavorosa.cpsystem.whatsapp.service.WhatsappStatsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -28,6 +32,12 @@ public class ReportService {
     private PaymentRepository paymentRepository;
 
     @Autowired
+    private WhatsappStatsService whatsappStatsService;
+
+    @Autowired
+    private WhatsappMessageQueryService whatsappMessageQueryService;
+
+    @Autowired
     private PdfReportGenerator pdfReportGenerator;
 
     public byte[] generateMonthlyReport(Long clientId, int month, int year) {
@@ -45,12 +55,29 @@ public class ReportService {
         // Payments actually paid in the month (for total received)
         List<Payment> paidInMonth = paymentRepository.findByClientIdAndPaymentDateBetween(clientId, startDate, endDate);
 
-        MonthlyReportData reportData = buildReportData(client, month, year, dueInMonth, paidInMonth);
+        // WhatsApp stats are a complement: a failure here must not prevent the financial report
+        WhatsappStatsResponse whatsappStats = null;
+        try {
+            whatsappStats = whatsappStatsService.getStats(clientId, startDate, endDate);
+        } catch (Exception e) {
+            log.warn("Could not load WhatsApp stats for client {} - {}/{}: {}", clientId, month, year, e.getMessage());
+        }
+
+        List<WhatsappMessagesResponse.Item> whatsappMessages = null;
+        try {
+            whatsappMessages = whatsappMessageQueryService.listAllChronological(clientId, startDate, endDate);
+        } catch (Exception e) {
+            log.warn("Could not load WhatsApp messages for client {} - {}/{}: {}", clientId, month, year, e.getMessage());
+        }
+
+        MonthlyReportData reportData = buildReportData(client, month, year, dueInMonth, paidInMonth, whatsappStats, whatsappMessages);
         return pdfReportGenerator.generate(reportData);
     }
 
     private MonthlyReportData buildReportData(Client client, int month, int year,
-                                               List<Payment> dueInMonth, List<Payment> paidInMonth) {
+                                               List<Payment> dueInMonth, List<Payment> paidInMonth,
+                                               WhatsappStatsResponse whatsappStats,
+                                               List<WhatsappMessagesResponse.Item> whatsappMessages) {
         int total = dueInMonth.size();
 
         int paidEarly = 0;
@@ -130,7 +157,7 @@ public class ReportService {
                 paidLate, paidLatePct,
                 pending, overdue,
                 totalReceived, totalOutstanding,
-                avgDaysLate, sortedPayments
+                avgDaysLate, sortedPayments, whatsappStats, whatsappMessages
         );
     }
 

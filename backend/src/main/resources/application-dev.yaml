@@ -12,3 +12,9 @@ auth:
   user:
     email: carol@cpassessoriaecobranca.com
     password: "054058"
+# WhatsApp (Evolution API) - local development
+whatsapp:
+  api-url: ${EVOLUTION_API_URL:http://localhost:8085}
+  api-key: ${EVOLUTION_API_KEY:dev-api-key}
+  instance: ${EVOLUTION_INSTANCE:cp-dev}
+  webhook-token: ${EVOLUTION_WEBHOOK_TOKEN:dev-webhook-token}

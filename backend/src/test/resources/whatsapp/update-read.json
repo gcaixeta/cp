@@ -1,0 +1,14 @@
+{
+  "event": "messages.update",
+  "instance": "cp-prod",
+  "data": {
+    "messageId": "cm1abc0000000000000000001",
+    "keyId": "3EB0A1B2C3D4E5F60718",
+    "remoteJid": "5511987654321@s.whatsapp.net",
+    "fromMe": true,
+    "participant": "",
+    "status": "READ",
+    "instanceId": "b3b2c1d0-0000-4000-8000-000000000001"
+  },
+  "date_time": "2024-06-06T12:31:40.000Z"
+}

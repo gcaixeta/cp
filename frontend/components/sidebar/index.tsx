@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Sheet, SheetTrigger, SheetContent, SheetClose } from "@/components/ui/sheet"
 import { Button } from "../ui/button"
 import Link from "next/link"
-import { Banknote, FileText, ClipboardList, Home, LayoutDashboardIcon, LogOut, Package, PanelLeft, Settings, Users } from "lucide-react"
+import { Banknote, FileText, ClipboardList, Home, LayoutDashboardIcon, LogOut, MessageCircle, Package, PanelLeft, Settings, Users } from "lucide-react"
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip"
 import { logout } from "@/lib/auth"
 import { SettingsDialog } from "@/components/settings-dialog"
@@ -77,6 +77,20 @@ export function Sidebar() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Link
+                  href="/whatsapp"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
+                  text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <MessageCircle className="h-5 w-5" />
+                  <span className="sr-only">WhatsApp</span>
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side="right">WhatsApp</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
                   href="/reports"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
                   text-muted-foreground transition-colors hover:text-foreground"
@@ -129,7 +143,7 @@ export function Sidebar() {
         <header className="sticky top-0 z-30 flex h-14 items-center px-4 border-b bg-background gap-4 sm:static 
           sm:h-auto sm:border-0 sm:bg-transparent sm:px-6">
           <Sheet>
-            <SheetTrigger>
+            <SheetTrigger asChild>
               <Button size="icon" variant="outline" className="sm:hidden">
                 <PanelLeft className="w-5 h-5" />
                 <span className="sr-only">Abrir / Fechar menu</span>
@@ -170,6 +184,14 @@ export function Sidebar() {
                 >
                   <ClipboardList className="h-5 w-5 transition-all" />
                   Contratos
+                </Link>
+
+                <Link
+                  href="/whatsapp"
+                  className="flex items-center gap-4 px-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <MessageCircle className="h-5 w-5 transition-all" />
+                  WhatsApp
                 </Link>
 
                 <Link

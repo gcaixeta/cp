@@ -41,6 +41,11 @@ services:
       # JWT variables
       JWT_SECRET: ${JWT_SECRET:-default_secret_key_change_in_production_minimum_32_characters}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
+      # Integração WhatsApp (Evolution API) - monitoramento de mensagens
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-cp-cobranca}
+      EVOLUTION_WEBHOOK_TOKEN: ${EVOLUTION_WEBHOOK_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -140,12 +145,104 @@ services:
       - cpsystem-network
     restart: unless-stopped
 
+  # Postgres dedicado da Evolution API (separado do banco da aplicação:
+  # isola dados/credenciais do WhatsApp e funciona mesmo com volume postgres_data já existente,
+  # onde scripts de init não rodariam)
+  evolution-postgres:
+    image: postgres:16-alpine
+    container_name: cpsystem-evolution-db
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: ${EVOLUTION_DB_USER:-evolution}
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:-evolution_dev_password}
+    volumes:
+      - evolution_postgres_data:/var/lib/postgresql/data
+    networks:
+      - cpsystem-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${EVOLUTION_DB_USER:-evolution} -d evolution"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis da Evolution API (cache de sessões/instâncias)
+  evolution-redis:
+    image: redis:7-alpine
+    container_name: cpsystem-evolution-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - evolution_redis_data:/data
+    networks:
+      - cpsystem-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # Evolution API (API não oficial do WhatsApp, v2) - envia webhooks ao backend
+  evolution-api:
+    image: evoapicloud/evolution-api:${EVOLUTION_IMAGE_TAG:-v2.3.8}
+    container_name: cpsystem-evolution-api
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: 8080
+      SERVER_URL: http://evolution-api:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?Defina EVOLUTION_API_KEY no .env}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      # Banco (Postgres dedicado)
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_USER:-evolution}:${EVOLUTION_DB_PASSWORD:-evolution_dev_password}@evolution-postgres:5432/evolution?schema=evolution_api
+      DATABASE_CONNECTION_CLIENT_NAME: cpsystem_evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      DATABASE_SAVE_DATA_LABELS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      # Redis
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      CACHE_LOCAL_ENABLED: "false"
+      # Webhook global DESLIGADO: a Evolution não permite enviar header customizado
+      # no webhook global. O webhook da instância (com X-Webhook-Token) é configurado
+      # por scripts/whatsapp-setup.sh.
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      CONFIG_SESSION_PHONE_CLIENT: CP Cobranca
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      QRCODE_LIMIT: 30
+    # Publicado só em localhost: use túnel SSH para parear o WhatsApp
+    # (ssh -L 8081:localhost:8081 usuario@vps), nunca exposto publicamente.
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on:
+      evolution-postgres:
+        condition: service_healthy
+      evolution-redis:
+        condition: service_healthy
+    networks:
+      - cpsystem-network
+    restart: unless-stopped
+
 volumes:
   postgres_data:
     driver: local
   loki_data:
     driver: local
   grafana_data:
+    driver: local
+  evolution_postgres_data:
+    driver: local
+  evolution_redis_data:
+    driver: local
+  evolution_instances:
     driver: local
 
 networks:
