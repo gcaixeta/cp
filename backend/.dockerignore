@@ -33,3 +33,9 @@ src/test/
 # Documentação
 README.md
 docs/
+
+# Certificados (montados como volume, nunca embutidos na imagem)
+src/main/resources/certs/*.p12
+src/main/resources/certs/*.pem
+src/main/resources/certs/*.key
+src/main/resources/certs/*.crt

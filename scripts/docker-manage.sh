@@ -45,6 +45,7 @@ Comandos disponíveis:
   stop            Para todos os serviços
   restart         Reinicia todos os serviços
   rebuild         Reconstrói e reinicia todos os serviços
+  deploy [tag]    Baixa as imagens do GHCR e atualiza os serviços, sem build (VPS)
   logs            Mostra logs de todos os serviços
   logs-f          Mostra logs em tempo real
   status          Mostra status dos containers
@@ -60,6 +61,8 @@ Exemplos:
   ./scripts/docker-manage.sh start
   ./scripts/docker-manage.sh logs-f frontend
   ./scripts/docker-manage.sh rebuild backend
+  ./scripts/docker-manage.sh deploy
+  ./scripts/docker-manage.sh deploy <sha-do-commit>   # versão específica / rollback
 
 EOF
 }
@@ -94,6 +97,31 @@ rebuild() {
         docker compose up -d --build "$1"
     fi
     print_success "Reconstrução completa!"
+}
+
+deploy() {
+    print_header "Deploy do CPSystem"
+    if [ -n "$1" ]; then
+        # Tem precedência sobre o IMAGE_TAG do .env, apenas nesta execução
+        export IMAGE_TAG="$1"
+        print_info "Usando a tag: $IMAGE_TAG"
+    fi
+
+    # Se o .env estiver incompleto ou o pull falhar, para aqui sem mexer nos containers
+    docker compose config --quiet
+    docker compose pull backend frontend
+    docker compose up -d --no-build
+
+    # O Nginx resolve os IPs só ao iniciar; sem restart, daria 502 nos containers recriados
+    docker compose restart nginx
+
+    print_info "Aguardando o backend ficar saudável..."
+    if ! docker compose up -d --no-build --no-recreate --wait --wait-timeout 180 backend; then
+        print_error "O backend não ficou saudável. Últimos logs:"
+        docker compose logs --tail=50 backend
+        exit 1
+    fi
+    print_success "Deploy concluído!"
 }
 
 logs() {
@@ -174,6 +202,9 @@ case "${1:-help}" in
         ;;
     rebuild)
         rebuild "${2:-}"
+        ;;
+    deploy)
+        deploy "${2:-}"
         ;;
     logs)
         logs "${2:-}"

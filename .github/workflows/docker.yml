@@ -1,0 +1,45 @@
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# Evita que um build antigo termine depois e sobrescreva a tag latest
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.app }}
+          push: true
+          # Usado só pelo frontend: NEXT_PUBLIC_* é fixado no build
+          build-args: ${{ matrix.app == 'frontend' && 'NEXT_PUBLIC_API_URL=/api/v1' || '' }}
+          # latest só a partir da main; execuções manuais em outras branches publicam apenas o SHA
+          tags: |
+            ghcr.io/gcaixeta/cp-${{ matrix.app }}:${{ github.sha }}
+            ${{ github.ref == 'refs/heads/main' && format('ghcr.io/gcaixeta/cp-{0}:latest', matrix.app) || '' }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
