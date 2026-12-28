@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cobranca}
       POSTGRES_USER: ${POSTGRES_USER:-gustavo}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-139150}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
     # Removido a exposição da porta 5432 para evitar ataques externos
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -22,7 +22,10 @@ services:
     restart: unless-stopped
 
   # Backend Spring Boot
+  # Imagem publicada no GHCR pelo workflow .github/workflows/docker.yml.
+  # O build local continua disponível com: docker compose up -d --build
   backend:
+    image: ghcr.io/gcaixeta/cp-backend:${IMAGE_TAG:-latest}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -31,21 +34,32 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/cobranca}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-gustavo}
-      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-139150}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Defina SPRING_DATASOURCE_PASSWORD no .env}
       SPRING_JPA_SHOW_SQL: ${SPRING_JPA_SHOW_SQL:-false}
       JAVA_OPTS: ${JAVA_OPTS:--Xmx512m -Xms256m}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://cpassessoriaecobranca.com,https://www.cpassessoriaecobranca.com,http://localhost:3000,http://localhost}
       # Authentication variables
-      AUTH_USER_EMAIL: ${AUTH_USER_EMAIL:-admin@example.com}
-      AUTH_USER_PASSWORD: ${AUTH_USER_PASSWORD:-admin123}
+      AUTH_USER_EMAIL: ${AUTH_USER_EMAIL:?Defina AUTH_USER_EMAIL no .env}
+      AUTH_USER_PASSWORD: ${AUTH_USER_PASSWORD:?Defina AUTH_USER_PASSWORD no .env}
       # JWT variables
-      JWT_SECRET: ${JWT_SECRET:-default_secret_key_change_in_production_minimum_32_characters}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
+      # Boletos (Banco Inter)
+      # Sem valor de propósito: só é repassada se definida no .env. Um default aqui
+      # sobrescreveria o bank.mock.enabled definido em cada perfil Spring.
+      BANK_MOCK_ENABLED:
+      INTER_CLIENT_ID: ${INTER_CLIENT_ID:-}
+      INTER_CLIENT_SECRET: ${INTER_CLIENT_SECRET:-}
+      INTER_CERTIFICATE_PATH: ${INTER_CERTIFICATE_PATH:-file:/certs/inter-cert.p12}
+      INTER_CERTIFICATE_PASSWORD: ${INTER_CERTIFICATE_PASSWORD:-}
       # Integração WhatsApp (Evolution API) - monitoramento de mensagens
       EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-cp-cobranca}
       EVOLUTION_WEBHOOK_TOKEN: ${EVOLUTION_WEBHOOK_TOKEN:-}
+    volumes:
+      # Certificado do Banco Inter (nunca embutido na imagem)
+      - ./certs:/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,6 +70,7 @@ services:
 
   # Frontend Next.js
   frontend:
+    image: ghcr.io/gcaixeta/cp-frontend:${IMAGE_TAG:-latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -131,7 +146,7 @@ services:
     container_name: cpsystem-grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
     # Publicado só em localhost: acesse via túnel SSH
     # (ssh -L 3001:localhost:3001 usuario@vps), nunca exposto publicamente.
@@ -154,7 +169,7 @@ services:
     environment:
       POSTGRES_DB: evolution
       POSTGRES_USER: ${EVOLUTION_DB_USER:-evolution}
-      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:-evolution_dev_password}
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:?Defina EVOLUTION_DB_PASSWORD no .env}
     volumes:
       - evolution_postgres_data:/var/lib/postgresql/data
     networks:
@@ -194,7 +209,7 @@ services:
       AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
       # Banco (Postgres dedicado)
       DATABASE_PROVIDER: postgresql
-      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_USER:-evolution}:${EVOLUTION_DB_PASSWORD:-evolution_dev_password}@evolution-postgres:5432/evolution?schema=evolution_api
+      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_USER:-evolution}:${EVOLUTION_DB_PASSWORD:?Defina EVOLUTION_DB_PASSWORD no .env}@evolution-postgres:5432/evolution?schema=evolution_api
       DATABASE_CONNECTION_CLIENT_NAME: cpsystem_evolution
       DATABASE_SAVE_DATA_INSTANCE: "true"
       DATABASE_SAVE_DATA_NEW_MESSAGE: "true"

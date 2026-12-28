@@ -266,9 +266,19 @@ chmod 600 .env
 cp fullchain.pem nginx/ssl/
 cp privkey.pem nginx/ssl/
 
+# Place the Banco Inter certificate (not needed with BANK_MOCK_ENABLED=true)
+cp inter-cert.p12 certs/
+
+# Log in to GHCR once (private images; token with read:packages)
+docker login ghcr.io -u gcaixeta
+
 # Deploy
-docker-compose up -d
+./scripts/docker-manage.sh deploy
 ```
+
+Every push to `main` publishes the backend and frontend images to GHCR (`.github/workflows/docker.yml`), tagged `latest` and with the commit SHA. The server does not need the source code, only `docker-compose.yml`, `.env`, `certs/`, `nginx/`, `observability/` and `scripts/`.
+
+To deploy or roll back to a specific version, run `./scripts/docker-manage.sh deploy <commit-sha>`. To pin it, set `IMAGE_TAG` in `.env`.
 
 ## Scripts
 
