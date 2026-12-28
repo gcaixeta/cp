@@ -7,7 +7,7 @@
 # dados PostgreSQL a partir do S3
 #############################################
 
-set -e  # Exit on error
+set -eo pipefail  # Sai em erro, inclusive dentro de pipes
 
 # ==========================================
 # CARREGAR VARIÁVEIS DE AMBIENTE
@@ -37,6 +37,7 @@ AWS_REGION="${AWS_REGION:-us-east-1}"
 
 # PostgreSQL
 DB_CONTAINER="${DB_CONTAINER:-cpsystem-db}"
+BACKEND_CONTAINER="${BACKEND_CONTAINER:-cpsystem-backend}"
 DB_NAME="${DB_NAME:-${POSTGRES_DB:-cobranca}}"
 DB_USER="${DB_USER:-${POSTGRES_USER:-gustavo}}"
 DB_PASSWORD="${DB_PASSWORD:-${POSTGRES_PASSWORD:-139150}}"
@@ -91,7 +92,7 @@ check_dependencies() {
     fi
     
     # Verificar container PostgreSQL
-    if ! docker ps | grep -q "$DB_CONTAINER"; then
+    if [ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" != "true" ]; then
         error "Container PostgreSQL '$DB_CONTAINER' não está rodando"
     fi
     
@@ -105,63 +106,41 @@ create_restore_dir() {
     fi
 }
 
+# Preenche BACKUP_LIST com os nomes dos arquivos, do mais recente ao mais antigo
 list_backups() {
-    info "\n=========================================="
-    info "Backups Disponíveis no S3"
-    info "=========================================="
+    local listing
+    listing=$(aws s3 ls "s3://${S3_BUCKET}/" --region "$AWS_REGION") \
+        || error "Falha ao listar o bucket S3: $S3_BUCKET"
     
-    local backups=$(aws s3 ls "s3://${S3_BUCKET}/" --region "$AWS_REGION" | grep "cpsystem-backup-" | sort -r)
+    mapfile -t BACKUP_LIST < <(echo "$listing" | awk '$4 ~ /^cpsystem-backup-.*\.sql\.gz$/ {print $4}' | sort -r)
     
-    if [ -z "$backups" ]; then
+    if [ ${#BACKUP_LIST[@]} -eq 0 ]; then
         error "Nenhum backup encontrado no bucket S3: $S3_BUCKET"
     fi
-    
-    local count=1
-    declare -g -A backup_map
-    
-    echo "$backups" | while read -r line; do
-        local date=$(echo "$line" | awk '{print $1, $2}')
-        local size=$(echo "$line" | awk '{print $3}')
-        local filename=$(echo "$line" | awk '{print $4}')
-        
-        # Extrair data do nome do arquivo
-        local backup_date=$(echo "$filename" | grep -oP '\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}')
-        
-        printf "%2d) %s | Tamanho: %10s | %s\n" "$count" "$backup_date" "$size" "$filename"
-        backup_map[$count]="$filename"
-        ((count++))
-    done
-    
-    info "==========================================\n"
-    
-    # Retornar lista de arquivos
-    echo "$backups" | awk '{print $4}'
 }
 
+# Mostra o menu e guarda a escolha em SELECTED_BACKUP
 select_backup() {
-    local backups=("$@")
-    local count=1
-    
-    info "Selecione o backup para restaurar:"
-    for backup in "${backups[@]}"; do
-        local backup_date=$(echo "$backup" | grep -oP '\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}')
-        echo "$count) $backup_date - $backup"
-        ((count++))
+    info "\nBackups disponíveis em s3://${S3_BUCKET}/ (mais recente primeiro):"
+    local i
+    for i in "${!BACKUP_LIST[@]}"; do
+        printf "%3d) %s\n" "$((i + 1))" "${BACKUP_LIST[$i]}"
     done
     
     echo ""
-    read -p "Digite o número do backup (ou 'q' para sair): " choice
+    local choice
+    read -r -p "Digite o número do backup (ou 'q' para sair): " choice
     
-    if [ "$choice" == "q" ] || [ "$choice" == "Q" ]; then
+    if [[ "$choice" =~ ^[Qq]$ ]]; then
         log "Restore cancelado pelo usuário"
         exit 0
     fi
     
-    if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -ge "$count" ]; then
+    if ! [[ "$choice" =~ ^[1-9][0-9]{0,5}$ ]] || [ "$choice" -gt "${#BACKUP_LIST[@]}" ]; then
         error "Seleção inválida"
     fi
     
-    echo "${backups[$((choice-1))]}"
+    SELECTED_BACKUP="${BACKUP_LIST[$((choice - 1))]}"
 }
 
 download_backup() {
@@ -187,12 +166,16 @@ verify_backup() {
     log "Verificando integridade do backup..."
     
     # Testar se o arquivo gzip é válido
-    if gzip -t "$backup_path" 2>/dev/null; then
-        success "Arquivo de backup válido ✓"
-        return 0
-    else
+    if ! gzip -t "$backup_path" 2>/dev/null; then
         error "Arquivo de backup está corrompido!"
     fi
+    
+    # O pg_dump grava esta linha só quando termina com sucesso
+    if ! gunzip -c "$backup_path" | tail -n 20 | grep "PostgreSQL database dump complete" > /dev/null; then
+        error "Backup incompleto: o dump não chegou ao fim. Nada foi alterado."
+    fi
+    
+    success "Arquivo de backup válido ✓"
 }
 
 confirm_restore() {
@@ -221,24 +204,30 @@ perform_restore() {
     
     log "Iniciando restore do banco de dados..."
     
-    # Descompactar e restaurar
-    log "Descompactando backup..."
-    
-    # Dropar conexões existentes
-    log "Encerrando conexões ativas com o banco..."
-    docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -c "SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE pg_stat_activity.datname = '$DB_NAME' AND pid <> pg_backend_pid();" &>/dev/null || true
+    # Parar o backend, para que nada seja gravado durante o restore
+    local backend_was_running=false
+    if [ "$(docker inspect -f '{{.State.Running}}' "$BACKEND_CONTAINER" 2>/dev/null)" = "true" ]; then
+        log "Parando o backend..."
+        docker stop "$BACKEND_CONTAINER" > /dev/null
+        backend_was_running=true
+    fi
     
     # Dropar e recriar banco
     log "Recriando banco de dados..."
-    docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS $DB_NAME;" || error "Falha ao dropar banco de dados"
-    docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -c "CREATE DATABASE $DB_NAME;" || error "Falha ao criar banco de dados"
+    docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$DB_NAME\" WITH (FORCE);" || error "Falha ao dropar banco de dados"
+    docker exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -c "CREATE DATABASE \"$DB_NAME\";" || error "Falha ao criar banco de dados"
     
     # Restaurar backup
     log "Restaurando dados do backup..."
-    if gunzip -c "$backup_path" | docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" > /dev/null 2>&1; then
+    if gunzip -c "$backup_path" | docker exec -i "$DB_CONTAINER" psql -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" > /dev/null; then
         success "Restore concluído com sucesso ✓"
     else
-        error "Falha ao restaurar backup"
+        error "Falha ao restaurar backup. O banco está incompleto e o backend continua parado."
+    fi
+    
+    if [ "$backend_was_running" = true ]; then
+        log "Iniciando o backend..."
+        docker start "$BACKEND_CONTAINER" > /dev/null
     fi
 }
 
@@ -259,7 +248,7 @@ verify_restore() {
 
 cleanup() {
     log "Limpando arquivos temporários..."
-    rm -rf "$RESTORE_DIR"/*
+    rm -f "$CURRENT_RESTORE_PATH"
     log "Limpeza concluída ✓"
 }
 
@@ -287,15 +276,10 @@ main() {
     check_dependencies
     create_restore_dir
     
-    # Listar backups disponíveis
-    mapfile -t backup_list < <(list_backups)
-    
-    if [ ${#backup_list[@]} -eq 0 ]; then
-        error "Nenhum backup disponível"
-    fi
-    
-    # Selecionar backup
-    backup_filename=$(select_backup "${backup_list[@]}")
+    # Escolher o backup
+    list_backups
+    select_backup
+    backup_filename="$SELECTED_BACKUP"
     log "Backup selecionado: $backup_filename"
     
     # Confirmar operação

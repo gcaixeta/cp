@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
-import { isAuthenticated } from "@/lib/auth";
+import { usePathname } from "next/navigation";
+import { isAuthenticated, logout, refreshAuthToken } from "@/lib/auth";
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
   const [isChecking, setIsChecking] = useState(true);
 
@@ -16,24 +15,33 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Check if user is authenticated
-    if (!isAuthenticated()) {
-      router.push("/login");
-    } else {
-      setIsChecking(false);
-    }
+    let cancelled = false;
+
+    // Valid session, or expired one that could be renewed
+    const checkSession = async () => {
+      const ok = isAuthenticated() || (await refreshAuthToken()) !== null;
+      if (cancelled) return;
+      if (ok) {
+        setIsChecking(false);
+      } else {
+        logout();
+      }
+    };
+
+    checkSession();
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && !isAuthenticated()) {
-        router.push("/login");
+      if (document.visibilityState === "visible") {
+        checkSession();
       }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
+      cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [pathname, router]);
+  }, [pathname]);
 
   // Show loading or nothing while checking
   if (isChecking && pathname !== "/login") {

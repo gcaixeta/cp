@@ -6,6 +6,7 @@ import dev.gustavorosa.cpsystem.boleto.dto.BankApiResponse;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoGenerationException;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
+import dev.gustavorosa.cpsystem.whatsapp.service.PhoneNormalizer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,12 +14,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -41,6 +42,11 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
     
     @Value("${bank.inter.scopes}")
     private String scopes;
+    
+    private static final int FETCH_ATTEMPTS = 3;
+    
+    /** Wait between queries while the bank is still processing the boleto. */
+    long fetchIntervalMs = 1000;
     
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -76,8 +82,12 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
                 .retrieve()
                 .body(String.class);
             
-            // 4. Processar resposta
-            return parseInterResponse(responseBody);
+            // 4. A emissão é assíncrona: a resposta traz só o código da solicitação
+            JsonNode codeNode = objectMapper.readTree(responseBody).get("codigoSolicitacao");
+            if (codeNode == null || codeNode.asText().isBlank()) {
+                throw new BoletoGenerationException("Resposta do Banco Inter sem codigoSolicitacao");
+            }
+            return fetchIssuedBoleto(codeNode.asText(), responseBody, accessToken);
             
         } catch (Exception e) {
             log.error("Erro ao gerar boleto no Banco Inter para payment {}", request.getPaymentId(), e);
@@ -97,21 +107,18 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
         try {
             log.info("Obtendo novo token OAuth2 do Banco Inter");
             
-            // Criar credenciais Basic Auth
-            String credentials = clientId + ":" + clientSecret;
-            String encodedCredentials = Base64.getEncoder().encodeToString(credentials.getBytes());
-            
-            // Montar corpo da requisição
-            Map<String, String> body = new HashMap<>();
-            body.put("grant_type", "client_credentials");
-            body.put("scope", scopes);
+            // As credenciais vão no corpo do formulário
+            MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+            body.add("client_id", clientId);
+            body.add("client_secret", clientSecret);
+            body.add("grant_type", "client_credentials");
+            body.add("scope", scopes);
             
             // Fazer requisição OAuth2
             String responseBody = restClient.post()
                 .uri(oauthUrl)
-                .header(HttpHeaders.AUTHORIZATION, "Basic " + encodedCredentials)
-                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-                .body(convertMapToUrlEncoded(body))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(body)
                 .retrieve()
                 .body(String.class);
             
@@ -145,15 +152,18 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
         payload.put("dataVencimento", request.getDueDate().format(DateTimeFormatter.ISO_LOCAL_DATE));
         
         // Dias para baixa automática (após vencimento)
-        payload.put("numDiasAgenda", "SESSENTA");
+        payload.put("numDiasAgenda", 60);
         
         // Dados do pagador
         Map<String, Object> pagador = new HashMap<>();
-        pagador.put("cpfCnpj", request.getPayerDocument().replaceAll("\\D", ""));
+        String document = request.getPayerDocument().replaceAll("\\D", "");
+        pagador.put("cpfCnpj", document);
+        pagador.put("tipoPessoa", document.length() == 14 ? "JURIDICA" : "FISICA");
         pagador.put("nome", request.getPayerName());
-        if (request.getPayerPhone() != null && !request.getPayerPhone().isEmpty()) {
-            pagador.put("telefone", request.getPayerPhone().replaceAll("\\D", ""));
-        }
+        PhoneNormalizer.normalize(request.getPayerPhone()).ifPresent(phone -> { // 55 + DDD + número
+            pagador.put("ddd", phone.substring(2, 4));
+            pagador.put("telefone", phone.substring(4));
+        });
         payload.put("pagador", pagador);
         
         // Mensagem no boleto
@@ -168,7 +178,6 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
             Map<String, Object> multa = new HashMap<>();
             multa.put("codigo", "PERCENTUAL");
             multa.put("taxa", request.getLateFeeRate().multiply(BigDecimal.valueOf(100))); // Converter para percentual
-            multa.put("data", request.getDueDate().plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE));
             payload.put("multa", multa);
         }
         
@@ -177,41 +186,61 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
             Map<String, Object> mora = new HashMap<>();
             mora.put("codigo", "TAXAMENSAL");
             mora.put("taxa", request.getMonthlyInterestRate().multiply(BigDecimal.valueOf(100))); // Converter para percentual
-            mora.put("data", request.getDueDate().plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE));
             payload.put("mora", mora);
         }
         
         return payload;
     }
     
-    private BankApiResponse parseInterResponse(String responseBody) {
-        try {
-            JsonNode json = objectMapper.readTree(responseBody);
-            
-            return BankApiResponse.builder()
-                .success(true)
-                .bankBoletoId(json.get("nossoNumero").asText())
-                .barcode(json.has("codigoBarras") ? json.get("codigoBarras").asText() : null)
-                .digitableLine(json.has("linhaDigitavel") ? json.get("linhaDigitavel").asText() : null)
-                .pdfUrl(json.has("pdfBoleto") ? json.get("pdfBoleto").asText() : null)
-                .rawResponse(responseBody)
-                .build();
+    /**
+     * Queries the boleto just issued to get its number, barcode and digitable line.
+     * From here on the boleto exists at the bank, so a query failure must NOT be reported as an error:
+     * a retry would issue a second charge. The request code is always kept as the bank id.
+     */
+    private BankApiResponse fetchIssuedBoleto(String requestCode, String issueResponse, String accessToken) {
+        String rawResponse = issueResponse;
+        for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+            try {
+                Thread.sleep(fetchIntervalMs);
+                String body = restClient.get()
+                    .uri(apiUrl + "/cobranca/v3/cobrancas/{codigo}", requestCode)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .retrieve()
+                    .body(String.class);
+                JsonNode json = objectMapper.readTree(body);
+                rawResponse = body;
                 
-        } catch (Exception e) {
-            log.error("Erro ao parsear resposta do Banco Inter", e);
-            throw new BoletoGenerationException("Erro ao processar resposta do banco", e);
-        }
-    }
-    
-    private String convertMapToUrlEncoded(Map<String, String> map) {
-        StringBuilder result = new StringBuilder();
-        for (Map.Entry<String, String> entry : map.entrySet()) {
-            if (result.length() > 0) {
-                result.append("&");
+                if ("FALHA_EMISSAO".equals(json.path("cobranca").path("situacao").asText())) {
+                    return BankApiResponse.builder()
+                        .success(false)
+                        .rawResponse(body)
+                        .errorMessage("Banco Inter informou falha na emissão (solicitação " + requestCode + ")")
+                        .build();
+                }
+                
+                JsonNode boleto = json.path("boleto");
+                if (boleto.hasNonNull("linhaDigitavel")) {
+                    return BankApiResponse.builder()
+                        .success(true)
+                        .bankBoletoId(requestCode)
+                        .barcode(boleto.path("codigoBarras").asText(null))
+                        .digitableLine(boleto.path("linhaDigitavel").asText())
+                        .rawResponse(body)
+                        .build();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                log.warn("Falha ao consultar a cobrança {} (tentativa {}): {}", requestCode, attempt, e.getMessage());
             }
-            result.append(entry.getKey()).append("=").append(entry.getValue());
         }
-        return result.toString();
+        log.warn("Cobrança {} emitida, mas o código de barras ainda não está disponível", requestCode);
+        return BankApiResponse.builder()
+            .success(true)
+            .bankBoletoId(requestCode)
+            .rawResponse(rawResponse)
+            .build();
     }
     
     @Override

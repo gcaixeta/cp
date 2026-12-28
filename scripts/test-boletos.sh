@@ -109,7 +109,7 @@ if [ "$MODE" = "sandbox" ]; then
     if [ ! -f "$CERT_PATH" ]; then
         log_warning "Certificado de sandbox não encontrado:"
         log_warning "  $CERT_PATH"
-        log_info "Veja: backend/src/main/resources/certs/SANDBOX-README.md"
+        log_info "Veja: docs/boletos.md"
         echo ""
         read -p "Continuar mesmo assim? (yes/no): " confirm
         if [ "$confirm" != "yes" ]; then
@@ -123,7 +123,7 @@ elif [ "$MODE" = "prod" ]; then
     if [ ! -f "$CERT_PATH" ]; then
         log_error "Certificado de produção não encontrado:"
         log_error "  $CERT_PATH"
-        log_info "Veja: backend/src/main/resources/certs/README.md"
+        log_info "Veja: docs/boletos.md"
         exit 1
     else
         log_success "Certificado de produção encontrado"
@@ -151,9 +151,9 @@ echo ""
 cd "$BACKEND_DIR"
 
 # Iniciar o backend com o profile correto
-log_info "Executando: ./mvnw spring-boot:run -Dspring.profiles.active=$PROFILE"
+log_info "Executando: ./mvnw spring-boot:run -Dspring-boot.run.profiles=$PROFILE"
 echo ""
 
-./mvnw spring-boot:run -Dspring.profiles.active=$PROFILE
+./mvnw spring-boot:run -Dspring-boot.run.profiles=$PROFILE
 
 log_success "Backend finalizado"

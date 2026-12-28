@@ -270,7 +270,7 @@ else
     echo -e "${RED}╚═══════════════════════════════════════════╝${NC}"
     echo ""
     echo -e "${YELLOW}Para mais informações, consulte:${NC}"
-    echo -e "  - PRODUCTION-ENV.md (guia completo)"
+    echo -e "  - docs/deploy.md (guia completo)"
     echo -e "  - env.example (template)"
     echo -e "  - env.development (valores de dev)"
     exit 1

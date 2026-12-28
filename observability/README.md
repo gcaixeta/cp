@@ -9,7 +9,7 @@ nada extra ao adicionar um novo serviço ao `docker-compose.yml`.
 ## Subir a stack
 
 ```bash
-docker-compose up -d loki promtail grafana
+docker compose up -d loki promtail grafana
 ```
 
 ## Acessar o Grafana
@@ -31,7 +31,7 @@ Connections → Data sources → Add data source → Loki → URL: `http://loki:
 ```logql
 {service="backend"}                  # todos os logs do backend
 {service="nginx"}                    # access/error log do Nginx
-{service="frontend"}                 # logs do Next.js (server-side + erros client-side)
+{service="frontend"}                 # logs do Next.js (server-side + erros do navegador)
 {service="backend"} |= "ERROR"       # só erros do backend
 {service="backend"} | json | level="ERROR"   # filtra pelo campo JSON `level`
 ```

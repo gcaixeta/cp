@@ -82,7 +82,18 @@ export function isAuthenticated(): boolean {
   return getAuthToken() !== null && !isTokenExpired();
 }
 
-export async function refreshAuthToken(): Promise<string | null> {
+// Compartilhada entre chamadas simultâneas: a API só renova tokens expirados,
+// então uma segunda renovação com o token já novo seria recusada.
+let refreshPromise: Promise<string | null> | null = null;
+
+export function refreshAuthToken(): Promise<string | null> {
+  refreshPromise ??= requestNewToken().finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
+}
+
+async function requestNewToken(): Promise<string | null> {
   const currentToken = getAuthToken();
   if (!currentToken) return null;
 
