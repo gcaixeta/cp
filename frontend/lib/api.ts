@@ -32,7 +32,7 @@ export interface PaymentResponse {
   overdueValue: number;
   dueDate: string;
   paymentDate: string | null;
-  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE";
+  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED";
   observation: string;
 }
 

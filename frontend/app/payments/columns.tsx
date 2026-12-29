@@ -27,6 +27,8 @@ export const getStatusBadge = (status: string) => {
       return <Badge className={`${baseBadgeClass} bg-yellow-600 hover:bg-yellow-700`}>Pago com Atraso</Badge>
     case "OVERDUE":
       return <Badge variant="destructive" className={baseBadgeClass}>Atrasado</Badge>
+    case "CANCELED":
+      return <Badge variant="outline" className={baseBadgeClass}>Cancelado</Badge>
     default:
       return <Badge variant="secondary" className={baseBadgeClass}>Pendente</Badge>
   }
@@ -184,7 +186,7 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
         return (
           <div className="flex items-center gap-2">
             <PaymentDetailsDialog payment={payment} onSuccess={handlers.onRefresh} />
-            {payment.paymentStatus !== "PAID" && payment.paymentStatus !== "PAID_LATE" && (
+            {(payment.paymentStatus === "PENDING" || payment.paymentStatus === "OVERDUE") && (
               <Button
                 size="sm"
                 variant="outline"

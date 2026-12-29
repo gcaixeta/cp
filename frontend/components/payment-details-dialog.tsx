@@ -108,6 +108,7 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
       PAID_LATE: <Badge variant="default" className="bg-yellow-500">Pago com Atraso</Badge>,
       OVERDUE: <Badge variant="destructive">Atrasado</Badge>,
       PENDING: <Badge variant="secondary">Pendente</Badge>,
+      CANCELED: <Badge variant="outline">Cancelado</Badge>,
     }
     return badges[status as keyof typeof badges] || null
   }

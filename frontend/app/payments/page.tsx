@@ -171,6 +171,7 @@ export default function PaymentsPage() {
                     <SelectItem value="PENDING">Pendente</SelectItem>
                     <SelectItem value="PAID">Pago</SelectItem>
                     <SelectItem value="OVERDUE">Atrasado</SelectItem>
+                    <SelectItem value="CANCELED">Cancelado</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
