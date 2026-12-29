@@ -14,6 +14,7 @@ const geistSans = Geist({
 export const metadata: Metadata = {
   title: "CP - Assessoria e Cobrança",
   description: "Carolina Peres Assessoria e Cobrança",
+  other: { google: "notranslate" },
 };
 
 export default function RootLayout({
@@ -22,7 +23,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // Browser translation rewrites text nodes that React controls and crashes the page
+    <html lang="pt-BR" translate="no">
       <body
         className={cn(
           "min-h-screen bg-background font-sans antialiased",
