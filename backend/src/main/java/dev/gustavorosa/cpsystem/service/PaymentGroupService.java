@@ -2,9 +2,11 @@ package dev.gustavorosa.cpsystem.service;
 
 import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
+import dev.gustavorosa.cpsystem.api.response.PaymentGroupDetailsResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
+import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
@@ -46,8 +48,26 @@ public class PaymentGroupService {
         return groups.stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public PaymentGroupDetailsResponse findPaymentGroupDetails(Long id) {
+        PaymentGroup group = paymentGroupRepository.findById(id)
+                .orElseThrow(() -> new PaymentNotFoundException("Contrato não encontrado."));
+        List<Payment> payments = paymentRepository.findByPaymentGroupId(id).stream()
+                .sorted(Comparator.comparing(Payment::getDueDate).thenComparing(Payment::getId))
+                .toList();
+        BigDecimal initialBalance = payments.stream()
+                .filter(p -> p.getCreatedByRenegotiation() == null && !p.isTerminationFee())
+                .map(Payment::getOriginalValue)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new PaymentGroupDetailsResponse(toResponse(group, payments), initialBalance,
+                payments.stream().map(Payment::toResponse).toList());
+    }
+
     private PaymentGroupResponse toResponse(PaymentGroup group) {
-        List<Payment> payments = paymentRepository.findByPaymentGroupId(group.getId());
+        return toResponse(group, paymentRepository.findByPaymentGroupId(group.getId()));
+    }
+
+    private PaymentGroupResponse toResponse(PaymentGroup group, List<Payment> payments) {
 
         int paidInstallments = (int) payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PAID || p.getPaymentStatus() == PaymentStatus.PAID_LATE)

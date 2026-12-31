@@ -66,6 +66,7 @@ Usados pela CP, na ficha do cliente.
 | Método | Endpoint | Descrição |
 |---|---|---|
 | `GET` | `/v1/payment-group` | Lista. Filtro: `clientId` |
+| `GET` | `/v1/payment-group/{id}` | Detalhe: `contract` (igual ao da lista), `initialBalance` (soma das parcelas de origem, sem acordos nem multa de rescisão) e `payments` (todas as parcelas, por vencimento) |
 | `POST` | `/v1/payment-group` | Cria o contrato e as parcelas. Com `generateBoletos: true`, gera os boletos |
 | `PUT` | `/v1/payment-group/{id}` | Atualiza `payerName`, `payerPhone` ou `observation` |
 | `POST` | `/v1/payment-group/{id}/renegotiate` | Substitui todas as parcelas em aberto por `installments` (`dueDate`, `value`), que devem somar `totalValue`, o total do acordo. Ele pode ser diferente do `totalRemaining`. Opcional: `reason` |
