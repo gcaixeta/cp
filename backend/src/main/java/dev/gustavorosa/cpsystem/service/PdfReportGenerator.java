@@ -546,6 +546,7 @@ public class PdfReportGenerator {
             case PENDING -> "Pendente";
             case OVERDUE -> "Vencido";
             case CANCELED -> "Cancelado";
+            case RENEGOTIATED -> "Renegociado";
         };
     }
 

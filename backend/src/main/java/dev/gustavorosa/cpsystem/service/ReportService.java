@@ -77,7 +77,8 @@ public class ReportService {
                                                List<Payment> dueInMonth, List<Payment> paidInMonth,
                                                WhatsappStatsResponse whatsappStats,
                                                List<WhatsappMessagesResponse.Item> whatsappMessages) {
-        int total = dueInMonth.size();
+        // Renegotiated and cancelled ones are listed in the table, but are no longer due
+        int total = (int) dueInMonth.stream().filter(p -> !p.isClosed()).count();
 
         int paidEarly = 0;
         int paidOnDueDate = 0;

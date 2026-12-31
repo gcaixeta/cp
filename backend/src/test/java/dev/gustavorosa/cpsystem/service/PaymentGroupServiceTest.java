@@ -63,6 +63,24 @@ class PaymentGroupServiceTest {
     }
 
     @Test
+    void findAllPaymentGroups_shouldLeaveRenegotiatedAndCancelledOutOfTheTotals() {
+        PaymentGroup group = createMockGroup(1L, "Grupo A");
+        List<Payment> payments = createMockPayments(group); // 1 PAID, 1 OVERDUE, 1 PENDING
+        payments.get(1).setPaymentStatus(PaymentStatus.RENEGOTIATED);
+        payments.get(2).setPaymentStatus(PaymentStatus.CANCELED);
+        when(paymentGroupRepository.findAll()).thenReturn(List.of(group));
+        when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
+
+        PaymentGroupResponse response = paymentGroupService.findAllPaymentGroups(null).get(0);
+
+        assertEquals(2, response.totalInstallments());
+        assertEquals(1, response.paidInstallments());
+        assertEquals(0, response.openInstallments());
+        assertTrue(response.canceled());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.totalRemaining()));
+    }
+
+    @Test
     void findAllPaymentGroups_shouldFilterByClient_whenClientIdProvided() {
         PaymentGroup group = createMockGroup(1L, "Grupo B");
         List<Payment> payments = createMockPayments(group);

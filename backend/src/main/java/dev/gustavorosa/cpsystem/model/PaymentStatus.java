@@ -5,5 +5,7 @@ public enum PaymentStatus {
     PAID_LATE,
     OVERDUE,
     PENDING,
-    CANCELED
+    CANCELED,
+    /** Replaced by the installments of an agreement, which point to it. */
+    RENEGOTIATED
 }

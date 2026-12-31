@@ -161,6 +161,15 @@ class WhatsappStatsServiceTest {
     }
 
     @Test
+    void overdueDefinition_countsRenegotiatedOnlyUntilTheAgreement() {
+        Payment p = payment(group(1), PaymentStatus.RENEGOTIATED, LocalDate.of(2026, 2, 2), null);
+        p.setClosedAt(LocalDate.of(2026, 3, 5));
+        assertTrue(WhatsappStatsService.wasLateInPeriod(p, FROM, TO));
+        p.setClosedAt(LocalDate.of(2026, 2, 20));
+        assertFalse(WhatsappStatsService.wasLateInPeriod(p, FROM, TO));
+    }
+
+    @Test
     void getStats_rejectsInvertedPeriod() {
         assertThrows(IllegalArgumentException.class, () -> service.getStats(1L, TO, FROM));
     }

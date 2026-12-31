@@ -20,6 +20,14 @@ public record PaymentResponse(
         LocalDate effectiveDueDate,
         LocalDate paymentDate,
         PaymentStatus paymentStatus,
-        String observation
+        String observation,
+        /** Value to pay today, late fee and interest included; null when not open. */
+        BigDecimal amountDue,
+        LocalDate expectedPaymentDate,
+        LocalDate closedAt,
+        String closedReason,
+        RenegotiationOrigin renegotiatedFrom
 ) {
+    public record RenegotiationOrigin(Long id, LocalDate dueDate, BigDecimal originalValue) {
+    }
 }

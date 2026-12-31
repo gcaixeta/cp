@@ -34,8 +34,14 @@ export interface PaymentResponse {
   /** Last day to pay without late fee: the due date or, if it is not a business day, the next one */
   effectiveDueDate: string;
   paymentDate: string | null;
-  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED";
+  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED" | "RENEGOTIATED";
   observation: string;
+  /** Value to pay today, late fee and interest included; null when not open */
+  amountDue: number | null;
+  expectedPaymentDate: string | null;
+  closedAt: string | null;
+  closedReason: string | null;
+  renegotiatedFrom: { id: number; dueDate: string; originalValue: number } | null;
 }
 
 export interface GroupedPaymentResponse {
@@ -83,9 +89,10 @@ export class ApiError extends Error {
   }
 }
 
-// 502 = the bank refused to cancel a boleto; the backend explains it in a message meant for the user
-export function getDeleteErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.status === 502 && error.serverMessage
+// 409 = not possible in the current situation, 502 = the bank refused to cancel a boleto.
+// In both, the backend explains it in a message meant for the user
+export function getServerErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError && (error.status === 409 || error.status === 502) && error.serverMessage
     ? error.serverMessage
     : fallback;
 }
@@ -180,6 +187,34 @@ export async function revertPaymentToPending(paymentId: number): Promise<void> {
   return handleResponse<void>(response);
 }
 
+/** One installment changes the date; two or more split the payment. They must add up to `amountDue`. */
+export async function renegotiatePayment(paymentId: number, data: {
+  installments: { dueDate: string; value: number }[];
+  reason?: string;
+}): Promise<PaymentResponse[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/renegotiate`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return handleResponse<PaymentResponse[]>(response);
+}
+
+export async function cancelPayment(paymentId: number, reason?: string): Promise<PaymentResponse> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+  return handleResponse<PaymentResponse>(response);
+}
+
+/** Undoes a cancellation or a renegotiation */
+export async function reopenPayment(paymentId: number): Promise<PaymentResponse> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/reopen`, {
+    method: 'POST',
+  });
+  return handleResponse<PaymentResponse>(response);
+}
+
 export async function fetchClientById(id: number): Promise<Client> {
   const response = await fetchWithAuth(`${API_BASE_URL}/client/${id}`);
   return handleResponse<Client>(response);
@@ -234,6 +269,8 @@ export interface PaymentGroupListItem {
   payerPhone: string | null;
   totalInstallments: number;
   paidInstallments: number;
+  openInstallments: number;
+  canceled: boolean;
   lateFeeRate: number | null;
   monthlyInterestRate: number | null;
   monthlyValue: number;
@@ -265,6 +302,15 @@ export async function updatePaymentGroup(id: number, data: {
   return handleResponse<PaymentGroupListItem>(response);
 }
 
+/** Cancels the open installments and keeps the history */
+export async function cancelPaymentGroup(id: number, reason?: string): Promise<void> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+  return handleResponse<void>(response);
+}
+
 export async function deletePaymentGroup(id: number): Promise<void> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}`, {
     method: 'DELETE',
@@ -277,6 +323,8 @@ export async function updatePayment(id: number, data: {
   dueDate: string; // ISO format YYYY-MM-DD
   paymentDate?: string; // ISO format YYYY-MM-DD
   observation?: string;
+  expectedPaymentDate?: string; // ISO format YYYY-MM-DD
+  clearExpectedPaymentDate?: boolean;
 }): Promise<PaymentResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment/${id}`, {
     method: 'PUT',

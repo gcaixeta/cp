@@ -39,6 +39,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
     }
 
+    @ExceptionHandler(PaymentOperationException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentOperationException(PaymentOperationException ex) {
+        log.warn("[ExceptionHandler] - Payment operation refused: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.CONFLICT.value(),
+                ex.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
     @ExceptionHandler(BoletoGenerationException.class)
     public ResponseEntity<ErrorResponse> handleBoletoGenerationException(BoletoGenerationException ex) {
         log.error("[ExceptionHandler] - Boleto generation error: {}", ex.getMessage());

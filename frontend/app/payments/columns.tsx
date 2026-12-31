@@ -29,6 +29,8 @@ export const getStatusBadge = (status: string) => {
       return <Badge variant="destructive" className={baseBadgeClass}>Atrasado</Badge>
     case "CANCELED":
       return <Badge variant="outline" className={baseBadgeClass}>Cancelado</Badge>
+    case "RENEGOTIATED":
+      return <Badge variant="outline" className={baseBadgeClass}>Renegociado</Badge>
     default:
       return <Badge variant="secondary" className={baseBadgeClass}>Pendente</Badge>
   }
@@ -107,6 +109,16 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
           {row.original.effectiveDueDate !== row.original.dueDate && (
             <div className="whitespace-nowrap text-xs text-muted-foreground">
               até {formatDate(row.original.effectiveDueDate)}
+            </div>
+          )}
+          {row.original.renegotiatedFrom && (
+            <div className="text-xs text-muted-foreground">
+              acordo da parcela de {formatDate(row.original.renegotiatedFrom.dueDate)}
+            </div>
+          )}
+          {row.original.amountDue !== null && row.original.expectedPaymentDate && (
+            <div className="text-xs text-blue-700">
+              previsão {formatDate(row.original.expectedPaymentDate)}
             </div>
           )}
         </div>

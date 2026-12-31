@@ -13,6 +13,9 @@ public record PaymentGroupResponse(
         String payerPhone,
         int totalInstallments,
         int paidInstallments,
+        int openInstallments,
+        /** Nothing left open and at least one installment cancelled. */
+        boolean canceled,
         BigDecimal lateFeeRate,
         BigDecimal monthlyInterestRate,
         BigDecimal monthlyValue,

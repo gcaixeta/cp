@@ -1,0 +1,202 @@
+"use client"
+
+import { useState } from "react"
+import { useFieldArray, useForm, useWatch } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { addMonths, format } from "date-fns"
+import * as z from "zod"
+import { Loader2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { getServerErrorMessage, renegotiatePayment, type PaymentResponse } from "@/lib/api"
+import { formatDisplayCurrency, formatInputCurrency } from "@/lib/format"
+
+const MAX_INSTALLMENTS = 24
+
+const today = () => format(new Date(), "yyyy-MM-dd")
+const toCents = (value: string) => parseInt(value.replace(/\D/g, "") || "0", 10)
+
+const formSchema = z.object({
+  installments: z.array(z.object({
+    dueDate: z.string().min(1, "Informe a data").refine((date) => !date || date >= today(), "Use hoje ou uma data futura"),
+    value: z.string().refine((value) => toCents(value) > 0, "Informe o valor"),
+  })),
+  reason: z.string().max(400, "Observação deve ter no máximo 400 caracteres"),
+})
+
+type FormValues = z.infer<typeof formSchema>
+
+/** Equal values, with the leftover cents in the first one; monthly dates from the first */
+function buildInstallments(count: number, totalCents: number, firstDate: string): FormValues["installments"] {
+  const base = Math.floor(totalCents / count)
+  const [year, month, day] = (firstDate || today()).split("-").map(Number)
+  const first = new Date(year, month - 1, day)
+  return Array.from({ length: count }, (_, i) => ({
+    dueDate: i === 0 ? firstDate : format(addMonths(first, i), "yyyy-MM-dd"),
+    value: formatInputCurrency(String(i === 0 ? totalCents - base * (count - 1) : base)),
+  }))
+}
+
+interface PaymentRenegotiateDialogProps {
+  payment: PaymentResponse
+  onSuccess: () => void
+}
+
+export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegotiateDialogProps) {
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const totalCents = Math.round((payment.amountDue ?? 0) * 100)
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: { installments: [], reason: "" },
+  })
+  const { fields, replace } = useFieldArray({ control: form.control, name: "installments" })
+  const installments = useWatch({ control: form.control, name: "installments" })
+  const isSubmitting = form.formState.isSubmitting
+  const missingCents = totalCents - installments.reduce((sum, i) => sum + toCents(i.value), 0)
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      setError(null)
+      form.reset({ installments: buildInstallments(1, totalCents, ""), reason: "" })
+    }
+    setOpen(next)
+  }
+
+  const handleCountChange = (count: string) => {
+    replace(buildInstallments(Number(count), totalCents, form.getValues("installments.0.dueDate")))
+  }
+
+  const onSubmit = async (values: FormValues) => {
+    setError(null)
+    try {
+      await renegotiatePayment(payment.id, {
+        installments: values.installments.map((i) => ({ dueDate: i.dueDate, value: toCents(i.value) / 100 })),
+        reason: values.reason.trim() || undefined,
+      })
+      setOpen(false)
+      onSuccess()
+    } catch (e) {
+      console.error("Failed to renegotiate payment:", e)
+      setError(getServerErrorMessage(e, "Erro ao renegociar. Por favor, tente novamente."))
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline">Renegociar</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Renegociar parcela</DialogTitle>
+          <DialogDescription>
+            Valor devido hoje, com multa e juros: <strong>{formatDisplayCurrency(totalCents / 100)}</strong>.
+            A parcela original fica no histórico como renegociada.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="installment-count">Como fica o acordo</Label>
+              <Select value={String(fields.length || 1)} onValueChange={handleCountChange}>
+                <SelectTrigger id="installment-count" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Array.from({ length: MAX_INSTALLMENTS }, (_, i) => i + 1).map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n === 1 ? "Só mudar a data" : `Dividir em ${n} parcelas`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {fields.map((item, index) => (
+              <div key={item.id} className="grid grid-cols-2 gap-4">
+                <FormField
+                  control={form.control}
+                  name={`installments.${index}.dueDate`}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{fields.length > 1 ? `${index + 1}º vencimento` : "Novo vencimento"}</FormLabel>
+                      <FormControl>
+                        <Input type="date" min={today()} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name={`installments.${index}.value`}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Valor (R$)</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="numeric"
+                          readOnly={fields.length === 1}
+                          {...field}
+                          onChange={(e) => field.onChange(formatInputCurrency(e.target.value || "0"))}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            ))}
+
+            <FormField
+              control={form.control}
+              name="reason"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Observação do acordo (opcional)</FormLabel>
+                  <FormControl>
+                    <Input {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {missingCents !== 0 && (
+              <p className="text-sm text-destructive">
+                {missingCents > 0
+                  ? `Faltam ${formatDisplayCurrency(missingCents / 100)} para fechar o valor devido.`
+                  : `A soma passa ${formatDisplayCurrency(-missingCents / 100)} do valor devido.`}
+              </p>
+            )}
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>
+                Voltar
+              </Button>
+              <Button type="submit" disabled={isSubmitting || missingCents !== 0}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Confirmar acordo
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  )
+}

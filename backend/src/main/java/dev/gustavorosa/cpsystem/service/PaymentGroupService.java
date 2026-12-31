@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
@@ -52,7 +53,18 @@ public class PaymentGroupService {
                 .count();
 
         String payerName = payments.isEmpty() ? null : payments.get(0).getPayerName();
-        BigDecimal monthlyValue = payments.isEmpty() ? BigDecimal.ZERO : payments.get(0).getOriginalValue();
+        // The first one created has the contract's value; installments of an agreement come later
+        BigDecimal monthlyValue = payments.stream()
+                .min(Comparator.comparing(Payment::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(Payment::getOriginalValue)
+                .orElse(BigDecimal.ZERO);
+        // A renegotiated installment is counted through the ones that replaced it
+        int totalInstallments = (int) payments.stream()
+                .filter(p -> p.getPaymentStatus() != PaymentStatus.RENEGOTIATED)
+                .count();
+        int openInstallments = (int) payments.stream().filter(Payment::isOpen).count();
+        boolean canceled = openInstallments == 0
+                && payments.stream().anyMatch(p -> p.getPaymentStatus() == PaymentStatus.CANCELED);
 
         BigDecimal totalPaid = payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PAID || p.getPaymentStatus() == PaymentStatus.PAID_LATE)
@@ -72,8 +84,10 @@ public class PaymentGroupService {
                 group.getClient().getId(),
                 group.getPayerDocument(),
                 group.getPayerPhone(),
-                group.getTotalInstallments(),
+                payments.isEmpty() ? group.getTotalInstallments() : totalInstallments,
                 paidInstallments,
+                openInstallments,
+                canceled,
                 group.getLateFeeRate(),
                 group.getMonthlyInterestRate(),
                 monthlyValue,

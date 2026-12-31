@@ -145,6 +145,7 @@ erDiagram
     clients ||--o{ payments : "recebe"
     payment_groups ||--o{ payments : "divide em parcelas"
     payments ||--o| boletos : "pode ter"
+    payments |o--o{ payments : "renegociada em"
     payment_groups |o--o{ whatsapp_messages : "registra contatos"
 
     clients {
@@ -177,6 +178,10 @@ erDiagram
         date due_date
         date payment_date
         varchar payment_status
+        bigint renegotiated_from FK
+        date closed_at
+        varchar closed_reason
+        date expected_payment_date
     }
     boletos {
         bigint id PK
@@ -246,6 +251,10 @@ stateDiagram-v2
     PENDING --> OVERDUE: job diário, após o vencimento
     PENDING --> PAID: paga até o vencimento
     OVERDUE --> PAID_LATE: paga com atraso
+    PENDING --> RENEGOTIATED: acordo
+    OVERDUE --> RENEGOTIATED: acordo
+    PENDING --> CANCELED: cancelada
+    OVERDUE --> CANCELED: cancelada
     PAID --> PENDING: pagamento desfeito
     PAID_LATE --> OVERDUE: pagamento desfeito
 ```
@@ -254,7 +263,7 @@ stateDiagram-v2
 - Editar datas de uma parcela também recalcula o status.
 - Se o vencimento cai em dia não útil, a parcela pode ser paga sem multa até o [próximo dia útil](#dias-úteis).
 - As datas seguem sempre o horário de São Paulo, qualquer que seja o fuso do servidor.
-- `CANCELED` existe no código, mas nenhum fluxo atual o atribui.
+- `RENEGOTIATED` e `CANCELED` são só histórico: não aceitam edição nem baixa, e não entram nos totais. Reabrir recalcula o status pela data.
 
 ### Atualização diária de atrasos
 
@@ -284,6 +293,17 @@ Quando o vencimento cai em fim de semana ou feriado, a parcela pode ser paga at�
 - `BusinessCalendar` contém os feriados nacionais e os municipais de Patrocínio (MG): 7 de abril, Corpus Christi, 15 de agosto e 8 de setembro. Pontos facultativos, como o Carnaval, contam como dia útil.
 - O job diário devolve para `PENDING` a parcela marcada como `OVERDUE` que ainda está no prazo.
 - Parcelas já pagas não são alteradas. O relatório usa o valor gravado nelas. Editar uma delas recalcula o status e o valor pela regra atual.
+
+### Renegociação e cancelamento
+
+A parcela original nunca é sobrescrita. Ela vira `RENEGOTIATED`, com a data (`closed_at`) e a observação do acordo (`closed_reason`), e as novas parcelas apontam para ela em `renegotiated_from`.
+
+- Uma nova parcela muda a data; duas ou mais dividem o valor.
+- A soma deve ser igual ao valor devido no dia, com multa e juros. Se uma parcela do acordo atrasar, multa e juros incidem sobre o valor dela.
+- As parcelas do acordo mantêm o número da original, por exemplo 3/12.
+- Boletos emitidos pelo sistema são cancelados antes no banco. Se o banco recusar, nada muda.
+- Reabrir uma parcela renegociada exclui as parcelas do acordo. Só é possível enquanto todas estiverem em aberto.
+- Cancelar um contrato cancela só as parcelas em aberto. Excluir continua apagando tudo.
 
 ### Geração de boletos
 

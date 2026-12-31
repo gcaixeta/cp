@@ -1,10 +1,12 @@
 package dev.gustavorosa.cpsystem.api.controller;
 
+import dev.gustavorosa.cpsystem.api.request.CancelRequest;
 import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
 import jakarta.validation.Valid;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.service.PaymentGroupService;
+import dev.gustavorosa.cpsystem.service.PaymentRenegotiationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +22,9 @@ public class PaymentGroupController {
     @Autowired
     private PaymentGroupService paymentGroupService;
 
+    @Autowired
+    private PaymentRenegotiationService renegotiationService;
+
     @GetMapping
     public List<PaymentGroupResponse> findAllPaymentGroups(@RequestParam(required = false) Long clientId) {
         log.info("[Entry - PaymentGroupController.findAllPaymentGroups] - Listing payment groups, clientId={}", clientId);
@@ -34,6 +39,14 @@ public class PaymentGroupController {
         PaymentGroupResponse updated = paymentGroupService.updatePaymentGroup(id, request);
         log.info("[Exit - PaymentGroupController.updatePaymentGroup] - Payment group updated successfully");
         return updated;
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<Void> cancelPaymentGroup(@PathVariable Long id, @Valid @RequestBody CancelRequest request) {
+        log.info("[Entry - PaymentGroupController.cancelPaymentGroup] - Cancelling payment group with id: {}", id);
+        renegotiationService.cancelPaymentGroup(id, request.reason());
+        log.info("[Exit - PaymentGroupController.cancelPaymentGroup] - Payment group cancelled successfully");
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")

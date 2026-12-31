@@ -35,7 +35,7 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { updateClient, deleteClient, getDeleteErrorMessage, type Client } from "@/lib/api"
+import { updateClient, deleteClient, getServerErrorMessage, type Client } from "@/lib/api"
 import { formatDocument, formatPhone, formatInputPercentage } from "@/lib/format"
 
 interface ClientDetailsDialogProps {
@@ -127,7 +127,7 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
       onSuccess()
     } catch (error) {
       console.error("Failed to delete client:", error)
-      alert(getDeleteErrorMessage(error, "Erro ao deletar cliente. Por favor, tente novamente."))
+      alert(getServerErrorMessage(error, "Erro ao deletar cliente. Por favor, tente novamente."))
     } finally {
       setIsDeleting(false)
     }

@@ -1,6 +1,7 @@
 package dev.gustavorosa.cpsystem.model;
 
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
+import dev.gustavorosa.cpsystem.service.OverdueCalculator;
 import dev.gustavorosa.cpsystem.utils.BusinessCalendar;
 import jakarta.persistence.*;
 import lombok.*;
@@ -63,6 +64,42 @@ public class Payment {
     @Column(length = 400)
     private String observation;
 
+    /** The payment this one replaced in a renegotiation. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "renegotiated_from")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Payment renegotiatedFrom;
+
+    /** Day it was renegotiated or cancelled. */
+    @Column(name = "closed_at")
+    private LocalDate closedAt;
+
+    @Column(name = "closed_reason", length = 400)
+    private String closedReason;
+
+    /** When the payer said they would pay. */
+    @Column(name = "expected_payment_date")
+    private LocalDate expectedPaymentDate;
+
+    public boolean isOpen() {
+        return paymentStatus == PaymentStatus.PENDING || paymentStatus == PaymentStatus.OVERDUE;
+    }
+
+    /** Renegotiated or cancelled: kept only as history. */
+    public boolean isClosed() {
+        return paymentStatus == PaymentStatus.CANCELED || paymentStatus == PaymentStatus.RENEGOTIATED;
+    }
+
+    /** Value to pay on the given date, with late fee and interest when late. */
+    public BigDecimal amountDueOn(LocalDate date) {
+        return OverdueCalculator.calculateOverdueValue(
+                originalValue,
+                paymentGroup == null ? null : paymentGroup.getLateFeeRate(),
+                paymentGroup == null ? null : paymentGroup.getMonthlyInterestRate(),
+                daysLateOn(date));
+    }
+
     /** Last day to pay without late fee: the due date, or the next business day when it is not one. */
     public LocalDate getEffectiveDueDate() {
         return dueDate == null ? null : BusinessCalendar.nextBusinessDayOrSame(dueDate);
@@ -93,7 +130,15 @@ public class Payment {
                 this.getEffectiveDueDate(),
                 this.getPaymentDate(),
                 this.getPaymentStatus(),
-                this.getObservation()
+                this.getObservation(),
+                this.isOpen() ? this.amountDueOn(LocalDate.now()) : null,
+                this.getExpectedPaymentDate(),
+                this.getClosedAt(),
+                this.getClosedReason(),
+                this.getRenegotiatedFrom() == null ? null : new PaymentResponse.RenegotiationOrigin(
+                        this.getRenegotiatedFrom().getId(),
+                        this.getRenegotiatedFrom().getDueDate(),
+                        this.getRenegotiatedFrom().getOriginalValue())
         );
     }
 }
