@@ -554,6 +554,8 @@ export interface PortalPayment {
   closedAt: string | null;
   /** Date of the agreement that created this installment */
   agreementDate: string | null;
+  /** Charged when the contract was cancelled: not one of its installments */
+  terminationFee: boolean;
   /** Contacts of the whole contract */
   contactCount: number;
 }

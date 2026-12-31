@@ -105,6 +105,16 @@ class PortalServiceTest {
     }
 
     @Test
+    void payments_tellTheTerminationFeeFromAnInstallment() {
+        Payment fee = payment(1, future.atDay(1), PaymentStatus.PENDING, "90");
+        fee.setCreatedByTermination(new ContractTermination());
+        due(future, fee, payment(2, future.atDay(2), PaymentStatus.PENDING, "1"));
+
+        assertEquals(List.of(true, false),
+                service.payments(42L, future, Basis.DUE).stream().map(PortalPaymentResponse::terminationFee).toList());
+    }
+
+    @Test
     void contractOfAnotherClient_isNotFound_andNothingIsRead() {
         when(groups.findById(5L)).thenReturn(Optional.of(group));
 

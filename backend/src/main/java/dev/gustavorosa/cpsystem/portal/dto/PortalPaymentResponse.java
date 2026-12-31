@@ -30,6 +30,8 @@ public record PortalPaymentResponse(
         LocalDate closedAt,
         /** Date of the agreement that created this installment. */
         LocalDate agreementDate,
+        /** A termination fee, charged when the contract was cancelled: not one of its installments. */
+        boolean terminationFee,
         /** WhatsApp contacts of the whole contract, not only about this installment. */
         long contactCount
 ) {
@@ -43,7 +45,7 @@ public record PortalPaymentResponse(
                 status, late ? p.daysLateOn(today) : 0, p.getOriginalValue(), currentValue(p, today),
                 p.getPaymentDate(), p.isOpen() ? p.getExpectedPaymentDate() : null, p.getClosedAt(),
                 p.getCreatedByRenegotiation() == null ? null : p.getCreatedByRenegotiation().getAgreementDate(),
-                contactCount);
+                p.isTerminationFee(), contactCount);
     }
 
     public static BigDecimal currentValue(Payment p, LocalDate today) {

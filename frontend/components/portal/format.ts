@@ -42,7 +42,8 @@ export function contactMoment(instant: string) {
 
 export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export const installmentLabel = (p: PortalPayment) => `${p.installmentNumber} de ${p.totalInstallments}`;
+export const installmentLabel = (p: PortalPayment) =>
+  p.terminationFee ? "Multa de rescisão" : `${p.installmentNumber} de ${p.totalInstallments}`;
 
 export const isOpen = (p: PortalPayment) => p.status === "PENDING" || p.status === "OVERDUE";
 export const isPaid = (p: PortalPayment) => p.status === "PAID" || p.status === "PAID_LATE";
