@@ -36,6 +36,7 @@ const formSchema = z.object({
   bank: z.string().optional(),
   lateFeeRate: z.string().optional(),
   monthlyInterestRate: z.string().optional(),
+  contractEndDate: z.string().optional(),
 })
 
 export default function NewClientPage() {
@@ -52,6 +53,7 @@ export default function NewClientPage() {
       bank: "",
       lateFeeRate: "",
       monthlyInterestRate: "",
+      contractEndDate: "",
     },
   })
 
@@ -75,6 +77,7 @@ export default function NewClientPage() {
         bank: values.bank || undefined,
         lateFeeRate,
         monthlyInterestRate,
+        contractEndDate: values.contractEndDate || undefined,
       })
       
       router.push("/clients")
@@ -254,6 +257,25 @@ export default function NewClientPage() {
                     )}
                   />
                 </div>
+              </div>
+
+              {/* Contrato com a CP */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-medium">Contrato com a CP (Opcional)</h3>
+
+                <FormField
+                  control={form.control}
+                  name="contractEndDate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Vencimento do contrato</FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
               </div>
             </form>
           </Form>

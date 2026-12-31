@@ -18,6 +18,8 @@ export interface Client {
   bank: string | null;
   lateFeeRate: number | null;
   monthlyInterestRate: number | null;
+  /** End of the contract between the CP and the client */
+  contractEndDate: string | null;
 }
 
 export interface PaymentResponse {
@@ -369,6 +371,7 @@ export async function createClient(data: {
   bank?: string;
   lateFeeRate?: number;
   monthlyInterestRate?: number;
+  contractEndDate?: string;
 }): Promise<Client> {
   const response = await fetchWithAuth(`${API_BASE_URL}/client`, {
     method: 'POST',
@@ -385,12 +388,30 @@ export async function updateClient(id: number, data: {
   bank?: string;
   lateFeeRate?: number;
   monthlyInterestRate?: number;
+  contractEndDate?: string;
+  /** Fields left out are not changed, so removing the date must be explicit */
+  clearContractEndDate?: boolean;
 }): Promise<Client> {
   const response = await fetchWithAuth(`${API_BASE_URL}/client/${id}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   });
   return handleResponse<Client>(response);
+}
+
+export interface ContractExpiration {
+  clientId: number;
+  clientName: string;
+  contractEndDate: string;
+  /** Day 30 of the previous month, since when it is listed */
+  noticeDate: string;
+  expired: boolean;
+}
+
+/** Clients whose contract with the CP is about to end or has ended */
+export async function fetchContractExpirations(): Promise<ContractExpiration[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/client/contract-expirations`);
+  return handleResponse<ContractExpiration[]>(response);
 }
 
 export async function deleteClient(id: number): Promise<void> {

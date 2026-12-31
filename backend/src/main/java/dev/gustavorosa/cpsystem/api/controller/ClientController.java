@@ -2,6 +2,7 @@ package dev.gustavorosa.cpsystem.api.controller;
 
 import dev.gustavorosa.cpsystem.api.request.CreateClientRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdateClientRequest;
+import dev.gustavorosa.cpsystem.api.response.ContractExpirationResponse;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.service.ClientService;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +36,11 @@ public class ClientController {
         List<Client> clients = clientService.findAllClients();
         log.info("[Exit - ClientController.findAllClients] - Found {} clients", clients.size());
         return ResponseEntity.ok(clients);
+    }
+
+    @GetMapping("/contract-expirations")
+    public ResponseEntity<List<ContractExpirationResponse>> findContractExpirations() {
+        return ResponseEntity.ok(clientService.findContractExpirations());
     }
 
     @GetMapping("/{id}")
