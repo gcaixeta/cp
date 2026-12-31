@@ -29,9 +29,11 @@ public record PortalPaymentResponse(
         LocalDate expectedPaymentDate,
         LocalDate closedAt,
         /** Date of the agreement that created this installment. */
-        LocalDate agreementDate
+        LocalDate agreementDate,
+        /** WhatsApp contacts of the whole contract, not only about this installment. */
+        long contactCount
 ) {
-    public static PortalPaymentResponse from(Payment p, LocalDate today) {
+    public static PortalPaymentResponse from(Payment p, LocalDate today, long contactCount) {
         boolean late = p.isOpen() && p.isLateOn(today);
         // The stored status only changes in the nightly job
         PaymentStatus status = !p.isOpen() ? p.getPaymentStatus() : late ? PaymentStatus.OVERDUE : PaymentStatus.PENDING;
@@ -40,7 +42,8 @@ public record PortalPaymentResponse(
                 p.getInstallmentNumber(), p.getTotalInstallments(), p.getDueDate(), p.getEffectiveDueDate(),
                 status, late ? p.daysLateOn(today) : 0, p.getOriginalValue(), currentValue(p, today),
                 p.getPaymentDate(), p.isOpen() ? p.getExpectedPaymentDate() : null, p.getClosedAt(),
-                p.getCreatedByRenegotiation() == null ? null : p.getCreatedByRenegotiation().getAgreementDate());
+                p.getCreatedByRenegotiation() == null ? null : p.getCreatedByRenegotiation().getAgreementDate(),
+                contactCount);
     }
 
     public static BigDecimal currentValue(Payment p, LocalDate today) {

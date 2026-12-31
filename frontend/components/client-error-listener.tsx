@@ -3,10 +3,12 @@
 import { useEffect } from "react";
 
 function reportError(message: string, stack?: string) {
+  // Sem o trecho depois de "#": nos convites da área do cliente, é ali que vai o token
+  const url = window.location.href.split("#")[0];
   fetch("/api/client-log", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, stack, url: window.location.href }),
+    body: JSON.stringify({ message, stack, url }),
     keepalive: true,
   }).catch(() => {
     // Se o report falhar, não há para onde reportar o erro do report.

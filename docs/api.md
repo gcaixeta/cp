@@ -54,7 +54,7 @@ Usados pela CP, na ficha do cliente.
 | `POST` | `/v1/auth/client/login` | Público. Recebe `email` e `password`, devolve o JWT. Cinco erros seguidos bloqueiam a entrada por 15 minutos |
 | `POST` | `/v1/auth/client/refresh` | Público. Troca um token de cliente já expirado, se o acesso continuar liberado |
 | `GET` | `/v1/portal/summary` | Totais do mês: `received`, `receivable`, `overdue` e `nextMonth` |
-| `GET` | `/v1/portal/payments` | Parcelas do mês, primeiro as atrasadas e em aberto. `basis=DUE` (padrão) usa o vencimento, `basis=PAID` a data do pagamento |
+| `GET` | `/v1/portal/payments` | Parcelas do mês, primeiro as atrasadas e em aberto. `basis=DUE` (padrão) usa o vencimento, `basis=PAID` a data do pagamento. `contactCount` é o número de contatos do contrato |
 | `GET` | `/v1/portal/contracts/{contractId}` | Todas as parcelas de um contrato |
 | `GET` | `/v1/portal/contacts` | Contatos de WhatsApp, 50 por página. Filtros: `month`, `contractId`, `page`. Sem `month`, traz todo o histórico |
 

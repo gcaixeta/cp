@@ -74,4 +74,11 @@ public interface WhatsappMessageRepository extends JpaRepository<WhatsappMessage
     Page<WhatsappMessage> findPortalPage(@Param("clientId") Long clientId,
                                          @Param("from") Instant from, @Param("to") Instant to,
                                          @Param("groupId") Long groupId, Pageable pageable);
+
+    /** Rows of [contract id, number of contacts], with the same rule as {@link #findPortalPage}. */
+    @Query("SELECT g.id, COUNT(m) FROM WhatsappMessage m JOIN m.paymentGroup g " +
+           "WHERE g.client.id = :clientId AND g.id IN :groupIds " +
+           "AND NOT EXISTS (SELECT 1 FROM PaymentGroup other WHERE other.payerPhoneE164 = m.phone AND other.client.id <> :clientId) " +
+           "GROUP BY g.id")
+    List<Object[]> countPortalContacts(@Param("clientId") Long clientId, @Param("groupIds") Collection<Long> groupIds);
 }

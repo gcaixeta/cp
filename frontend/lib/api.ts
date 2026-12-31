@@ -1,4 +1,5 @@
-import { getAuthToken, logout, refreshAuthToken } from './auth';
+import { getAuthToken, logout, refreshAuthToken, type LoginResponse } from './auth';
+import { clientLogout, getClientToken, refreshClientToken } from './client-auth';
 
 // Em produção (Docker), usa /api/v1 (Nginx remove /api e envia para backend:8080/v1)
 // Em desenvolvimento, usa http://localhost:8080/v1 (acesso direto ao backend sem /api)
@@ -511,3 +512,141 @@ export async function fetchWhatsappMessages(
   );
   return handleResponse<WhatsappMessagesPage>(response);
 }
+
+// ==========================================
+// CLIENT AREA (/cliente)
+// ==========================================
+
+export interface PortalTotal {
+  count: number;
+  value: number;
+}
+
+export interface PortalSummary {
+  clientName: string;
+  month: number;
+  year: number;
+  /** Paid during the month, whatever the due date */
+  received: PortalTotal;
+  /** Due in the month and not paid, late ones included */
+  receivable: PortalTotal;
+  /** The part of `receivable` that is already late */
+  overdue: PortalTotal;
+  nextMonth: PortalTotal;
+}
+
+export interface PortalPayment {
+  id: number;
+  contractId: number;
+  contractName: string;
+  payerName: string;
+  installmentNumber: number;
+  totalInstallments: number;
+  dueDate: string;
+  effectiveDueDate: string;
+  status: PaymentResponse['paymentStatus'];
+  daysLate: number;
+  originalValue: number;
+  /** Received, when paid; to pay today, when open; null when cancelled or renegotiated */
+  currentValue: number | null;
+  paymentDate: string | null;
+  expectedPaymentDate: string | null;
+  closedAt: string | null;
+  /** Date of the agreement that created this installment */
+  agreementDate: string | null;
+  /** Contacts of the whole contract */
+  contactCount: number;
+}
+
+export interface PortalContract {
+  id: number;
+  contractName: string;
+  payerName: string | null;
+  payments: PortalPayment[];
+}
+
+export interface PortalContact {
+  id: number;
+  contractId: number;
+  payerName: string | null;
+  direction: 'OUT' | 'IN';
+  status: 'SENT' | 'DELIVERED' | 'READ';
+  sentAt: string;
+}
+
+export interface PortalContactsPage {
+  page: number;
+  totalPages: number;
+  totalElements: number;
+  items: PortalContact[];
+}
+
+/** Where the client area's screens read from. `month` is "YYYY-MM". */
+export interface PortalApi {
+  summary(): Promise<PortalSummary>;
+  payments(month: string, basis: 'DUE' | 'PAID'): Promise<PortalPayment[]>;
+  contract(contractId: number): Promise<PortalContract>;
+  contacts(filters: { contractId?: number; page?: number }): Promise<PortalContactsPage>;
+}
+
+function createPortalApi(
+  baseUrl: string,
+  request: (url: string) => Promise<Response>
+): PortalApi {
+  const get = async <T>(path: string) => handleResponse<T>(await request(`${baseUrl}${path}`));
+  return {
+    summary: () => get('/summary'),
+    payments: (month, basis) => get(`/payments?${new URLSearchParams({ month, basis })}`),
+    contract: (contractId) => get(`/contracts/${contractId}`),
+    contacts: ({ contractId, page = 0 }) => {
+      const params = new URLSearchParams({ page: String(page) });
+      if (contractId) params.append('contractId', String(contractId));
+      return get(`/contacts?${params}`);
+    },
+  };
+}
+
+async function fetchAsClient(url: string): Promise<Response> {
+  const send = (token: string | null) =>
+    fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+
+  const sentToken = getClientToken();
+  const response = await send(sentToken);
+  if (response.status !== 401) return response;
+
+  const currentToken = getClientToken();
+  const newToken = currentToken !== sentToken ? currentToken : await refreshClientToken();
+  if (!newToken) {
+    clientLogout();
+    throw new Error('Sessão expirada. Entre novamente.');
+  }
+  return send(newToken);
+}
+
+/** What the signed-in client sees */
+export const portalApi = createPortalApi(`${API_BASE_URL}/portal`, fetchAsClient);
+
+export interface InviteDetails {
+  clientName: string;
+  name: string;
+  /** null on the first access, when the person still has to give one */
+  email: string | null;
+}
+
+async function postClientAuth<T>(path: string, body: object): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}/auth/client${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<T>(response);
+}
+
+export const clientLogin = (email: string, password: string) =>
+  postClientAuth<LoginResponse>('/login', { email, password });
+
+export const fetchInvite = (token: string) =>
+  postClientAuth<InviteDetails>('/invite', { token });
+
+export const acceptInvite = (data: { token: string; email?: string; password: string }) =>
+  postClientAuth<LoginResponse>('/invite/accept', data);

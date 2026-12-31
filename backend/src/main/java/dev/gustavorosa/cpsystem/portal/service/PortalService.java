@@ -55,8 +55,7 @@ public class PortalService {
     public List<PortalPaymentResponse> payments(Long clientId, YearMonth month, Basis basis) {
         LocalDate today = LocalDate.now();
         List<Payment> payments = basis == Basis.PAID ? paidIn(clientId, month) : dueIn(clientId, month);
-        return payments.stream()
-                .map(p -> PortalPaymentResponse.from(p, today))
+        return toResponses(clientId, payments, today).stream()
                 .sorted(Comparator.comparingInt(PortalService::order)
                         .thenComparing(PortalPaymentResponse::dueDate)
                         .thenComparing(PortalPaymentResponse::id))
@@ -69,8 +68,7 @@ public class PortalService {
                 .filter(g -> g.getClient().getId().equals(clientId))
                 .orElseThrow(() -> new ClientAccessException(HttpStatus.NOT_FOUND, "Contrato não encontrado."));
         LocalDate today = LocalDate.now();
-        List<PortalPaymentResponse> payments = paymentRepository.findByPaymentGroupId(contractId).stream()
-                .map(p -> PortalPaymentResponse.from(p, today))
+        List<PortalPaymentResponse> payments = toResponses(clientId, paymentRepository.findByPaymentGroupId(contractId), today).stream()
                 .sorted(Comparator.comparing(PortalPaymentResponse::dueDate).thenComparing(PortalPaymentResponse::id))
                 .toList();
         String payerName = payments.isEmpty() ? null : payments.get(0).payerName();
@@ -102,6 +100,16 @@ public class PortalService {
                         m.getSentAt(), m.getDeliveredAt(), m.getReadAt()))
                 .toList();
         return new PortalContactsResponse(page, result.getTotalPages(), result.getTotalElements(), items);
+    }
+
+    private List<PortalPaymentResponse> toResponses(Long clientId, List<Payment> payments, LocalDate today) {
+        Set<Long> groupIds = payments.stream().map(p -> p.getPaymentGroup().getId()).collect(Collectors.toSet());
+        Map<Long, Long> contacts = groupIds.isEmpty() ? Map.of()
+                : messageRepository.countPortalContacts(clientId, groupIds).stream()
+                        .collect(Collectors.toMap(row -> (Long) row[0], row -> (Long) row[1]));
+        return payments.stream()
+                .map(p -> PortalPaymentResponse.from(p, today, contacts.getOrDefault(p.getPaymentGroup().getId(), 0L)))
+                .toList();
     }
 
     private List<Payment> dueIn(Long clientId, YearMonth month) {

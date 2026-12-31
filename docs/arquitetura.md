@@ -279,6 +279,9 @@ sequenceDiagram
 - O cliente é descoberto pela sessão. Nenhum endpoint de `/v1/portal` aceita o id do cliente.
 - O acesso é conferido no banco a cada requisição. Bloquear ou trocar a senha aumenta `session_version` e encerra as sessões abertas.
 - O banco guarda só o hash do convite e da senha.
+- As telas ficam em `/cliente`, com sessão própria no navegador (`lib/client-auth.ts`), separada da sessão da CP.
+- O link do convite é `https://<domínio>/cliente/convite#<inviteToken>`. O token vai depois do `#` porque esse trecho não chega ao servidor e, assim, não aparece nos logs.
+- `components/portal/` não lê a sessão: recebe do `PortalShell` de onde vêm os dados (`api`) e o caminho das telas (`basePath`).
 - Se um telefone tem contratos com dois clientes, os contatos dele não aparecem para nenhum dos dois, porque não há como saber de qual dívida tratam.
 
 ### Status da parcela

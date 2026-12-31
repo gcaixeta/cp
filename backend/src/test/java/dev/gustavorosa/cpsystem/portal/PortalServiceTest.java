@@ -26,8 +26,9 @@ class PortalServiceTest {
     private final ClientService clientService = mock(ClientService.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
     private final PaymentGroupRepository groups = mock(PaymentGroupRepository.class);
+    private final WhatsappMessageRepository messages = mock(WhatsappMessageRepository.class);
     private final PortalService service =
-            new PortalService(clientService, payments, groups, mock(WhatsappMessageRepository.class));
+            new PortalService(clientService, payments, groups, messages);
 
     private final Client client = Client.builder().id(42L).name("Autoescola").build();
     private final PaymentGroup group = PaymentGroup.builder().id(5L).client(client).groupName("Aulas").build();
@@ -95,6 +96,15 @@ class PortalServiceTest {
     }
 
     @Test
+    void payments_tellHowManyContactsTheContractHad() {
+        due(future, payment(1, future.atDay(1), PaymentStatus.PENDING, "1"));
+        assertEquals(0, service.payments(42L, future, Basis.DUE).get(0).contactCount());
+
+        when(messages.countPortalContacts(42L, Set.of(5L))).thenReturn(List.<Object[]>of(new Object[]{5L, 3L}));
+        assertEquals(3, service.payments(42L, future, Basis.DUE).get(0).contactCount());
+    }
+
+    @Test
     void contractOfAnotherClient_isNotFound_andNothingIsRead() {
         when(groups.findById(5L)).thenReturn(Optional.of(group));
 
@@ -107,7 +117,7 @@ class PortalServiceTest {
 
     @Test
     void internalNotesNeverReachTheClient() {
-        String text = PortalPaymentResponse.from(payment(1, past.atDay(1), PaymentStatus.CANCELED, "1"), LocalDate.now()).toString();
+        String text = PortalPaymentResponse.from(payment(1, past.atDay(1), PaymentStatus.CANCELED, "1"), LocalDate.now(), 0).toString();
         assertFalse(text.contains("interno") || text.contains("interna"));
         Set<String> fields = new HashSet<>();
         for (RecordComponent c : PortalPaymentResponse.class.getRecordComponents()) fields.add(c.getName());
