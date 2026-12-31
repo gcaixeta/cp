@@ -1,13 +1,16 @@
 package dev.gustavorosa.cpsystem.service;
 
+import dev.gustavorosa.cpsystem.api.request.CancelPaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
 import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
 import dev.gustavorosa.cpsystem.exception.PaymentOperationException;
+import dev.gustavorosa.cpsystem.model.ContractTermination;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.model.Renegotiation;
+import dev.gustavorosa.cpsystem.repository.ContractTerminationRepository;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
 import dev.gustavorosa.cpsystem.repository.RenegotiationRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,6 +35,7 @@ public class PaymentRenegotiationService {
 
     private final PaymentRepository paymentRepository;
     private final RenegotiationRepository renegotiationRepository;
+    private final ContractTerminationRepository terminationRepository;
     private final BoletoService boletoService;
 
     /**
@@ -67,9 +72,6 @@ public class PaymentRenegotiationService {
                 .agreementDate(today)
                 .balanceValue(balance)
                 .totalValue(agreed)
-                .lateFeeRate(request.lateFeeRate() != null ? request.lateFeeRate() : first.getLateFeeRate())
-                .monthlyInterestRate(request.monthlyInterestRate() != null
-                        ? request.monthlyInterestRate() : first.getMonthlyInterestRate())
                 .reason(normalize(request.reason()))
                 .build());
         open.forEach(p -> {
@@ -108,22 +110,86 @@ public class PaymentRenegotiationService {
         return paymentRepository.save(payment).toResponse();
     }
 
-    /** Cancels the installments still to fall due. What was paid stays, and what is late is still owed unless asked. */
+    /**
+     * Cancels the installments still to fall due and keeps what was paid. What to do with the late ones changes from
+     * case to case, so when there are any the caller must decide. An optional termination fee becomes a new payment.
+     */
     @Transactional
-    public void cancelPaymentGroup(Long paymentGroupId, String reason, boolean includeOverdue) {
+    public void cancelPaymentGroup(Long paymentGroupId, CancelPaymentGroupRequest request) {
         LocalDate today = LocalDate.now();
-        List<Payment> toCancel = findOpenPayments(paymentGroupId).stream()
-                .filter(p -> includeOverdue || !p.isLateOn(today))
+        // The fee of an earlier cancellation is still owed
+        List<Payment> open = findOpenPayments(paymentGroupId).stream().filter(p -> !p.isTerminationFee()).toList();
+        long late = open.stream().filter(p -> p.isLateOn(today)).count();
+        if (late > 0 && request.cancelOverdue() == null) {
+            throw new PaymentOperationException("Este contrato tem parcelas atrasadas (" + late
+                    + "). Escolha se elas continuam em cobrança ou também são canceladas.");
+        }
+        List<Payment> toCancel = open.stream()
+                .filter(p -> Boolean.TRUE.equals(request.cancelOverdue()) || !p.isLateOn(today))
                 .toList();
         if (toCancel.isEmpty()) {
             throw new PaymentOperationException("Este contrato não tem parcelas a cancelar.");
         }
+        ContractTermination termination = request.hasTerminationFee()
+                ? buildTermination(toCancel, request, today) : null;
+
         toCancel.forEach(p -> boletoService.cancelBoletoOfPayment(p.getId()));
-        toCancel.forEach(p -> close(p, PaymentStatus.CANCELED, reason));
+        if (termination != null) {
+            terminationRepository.save(termination);
+            paymentRepository.save(buildFee(toCancel.get(0), termination, request.terminationFeeDueDate()));
+        }
+        toCancel.forEach(p -> {
+            close(p, PaymentStatus.CANCELED, request.reason());
+            p.setClosedByTermination(termination);
+        });
         paymentRepository.saveAll(toCancel);
     }
 
-    /** Undoes the cancellation of a payment, or the whole agreement that replaced it. */
+    private static ContractTermination buildTermination(List<Payment> toCancel, CancelPaymentGroupRequest request, LocalDate today) {
+        if (request.terminationFeeDueDate() == null || request.terminationFeeDueDate().isBefore(today)) {
+            throw new PaymentOperationException("Informe o vencimento da multa de rescisão, a partir de hoje.");
+        }
+        BigDecimal base = terminationFeeBase(toCancel, today);
+        BigDecimal fee = base.multiply(request.terminationFeeRate()).setScale(2, RoundingMode.HALF_UP);
+        if (fee.signum() == 0) {
+            throw new PaymentOperationException("Não há valor a vencer para calcular a multa de rescisão.");
+        }
+        return ContractTermination.builder()
+                .paymentGroup(toCancel.get(0).getPaymentGroup())
+                .terminationDate(today)
+                .baseValue(base)
+                .feeRate(request.terminationFeeRate())
+                .feeValue(fee)
+                .build();
+    }
+
+    /** Only what is still to fall due: late installments do not count, even when cancelled too. */
+    private static BigDecimal terminationFeeBase(List<Payment> toCancel, LocalDate today) {
+        return toCancel.stream()
+                .filter(p -> !p.isLateOn(today))
+                .map(Payment::getOriginalValue)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static Payment buildFee(Payment installment, ContractTermination termination, LocalDate dueDate) {
+        return Payment.builder()
+                .client(installment.getClient())
+                .paymentGroup(installment.getPaymentGroup())
+                .createdByTermination(termination)
+                .payerName(installment.getPayerName())
+                .payerDocument(installment.getPayerDocument())
+                .installmentNumber(1)
+                .totalInstallments(1)
+                .originalValue(termination.getFeeValue())
+                .dueDate(dueDate)
+                .paymentStatus(PaymentStatus.PENDING)
+                .build();
+    }
+
+    /**
+     * Undoes the cancellation of a payment, or the whole operation that closed it: the agreement, or the
+     * cancellation of the contract when it charged a termination fee.
+     */
     @Transactional
     public PaymentResponse reopen(Long id) {
         Payment payment = findPayment(id);
@@ -132,6 +198,8 @@ public class PaymentRenegotiationService {
         }
         if (payment.getPaymentStatus() == PaymentStatus.RENEGOTIATED) {
             undo(payment.getClosedByRenegotiation());
+        } else if (payment.getClosedByTermination() != null) {
+            undo(payment.getClosedByTermination());
         } else {
             reopen(payment);
             paymentRepository.save(payment);
@@ -154,12 +222,29 @@ public class PaymentRenegotiationService {
         renegotiationRepository.delete(renegotiation);
     }
 
+    private void undo(ContractTermination termination) {
+        List<Payment> fees = paymentRepository.findByCreatedByTerminationId(termination.getId());
+        // A fee cancelled on its own was waived, so it does not prevent undoing
+        if (!fees.stream().allMatch(p -> p.isOpen() || p.getPaymentStatus() == PaymentStatus.CANCELED)) {
+            throw new PaymentOperationException(
+                    "Não é possível desfazer: a multa de rescisão já foi paga ou renegociada.");
+        }
+        fees.forEach(p -> boletoService.cancelBoletoOfPayment(p.getId()));
+
+        List<Payment> canceled = paymentRepository.findByClosedByTerminationId(termination.getId());
+        canceled.forEach(this::reopen);
+        paymentRepository.saveAll(canceled);
+        paymentRepository.deleteAll(fees);
+        terminationRepository.delete(termination);
+    }
+
     private void reopen(Payment payment) {
         LocalDate today = LocalDate.now();
         boolean late = payment.isLateOn(today);
         payment.setClosedAt(null);
         payment.setClosedReason(null);
         payment.setClosedByRenegotiation(null);
+        payment.setClosedByTermination(null);
         payment.setPaymentStatus(late ? PaymentStatus.OVERDUE : PaymentStatus.PENDING);
         payment.setOverdueValue(late ? payment.amountDueOn(today) : null);
         payment.setOverdueValueDate(late ? today : null);

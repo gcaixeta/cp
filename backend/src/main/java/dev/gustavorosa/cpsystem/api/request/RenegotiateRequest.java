@@ -15,13 +15,6 @@ public record RenegotiateRequest(
     @NotEmpty(message = "installments must not be empty.")
     @Size(max = 60, message = "installments must have at most 60 items.")
     List<@NotNull(message = "installment must not be null.") @Valid Installment> installments,
-    /** Rates of the new installments, as fractions (0.02 = 2%). Null keeps the ones in force. */
-    @DecimalMin(value = "0", message = "late fee rate must not be negative.")
-    @DecimalMax(value = "1", message = "late fee rate must be at most 1.")
-    @Digits(integer = 1, fraction = 4, message = "late fee rate must have at most 4 decimal places.") BigDecimal lateFeeRate,
-    @DecimalMin(value = "0", message = "monthly interest rate must not be negative.")
-    @DecimalMax(value = "1", message = "monthly interest rate must be at most 1.")
-    @Digits(integer = 1, fraction = 4, message = "monthly interest rate must have at most 4 decimal places.") BigDecimal monthlyInterestRate,
     @Size(max = 400, message = "reason must have at most 400 characters.") String reason
 ) {
     public record Installment(

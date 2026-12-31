@@ -51,6 +51,7 @@ public class PaymentGroupService {
 
         int paidInstallments = (int) payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PAID || p.getPaymentStatus() == PaymentStatus.PAID_LATE)
+                .filter(p -> !p.isTerminationFee())
                 .count();
 
         String payerName = payments.isEmpty() ? null : payments.get(0).getPayerName();
@@ -61,12 +62,15 @@ public class PaymentGroupService {
                 .orElse(BigDecimal.ZERO);
         // A renegotiated installment is counted through the ones that replaced it
         int totalInstallments = (int) payments.stream()
-                .filter(p -> p.getPaymentStatus() != PaymentStatus.RENEGOTIATED)
+                .filter(p -> p.getPaymentStatus() != PaymentStatus.RENEGOTIATED && !p.isTerminationFee())
                 .count();
         int openInstallments = (int) payments.stream().filter(Payment::isOpen).count();
         LocalDate today = LocalDate.now();
-        int futureInstallments = (int) payments.stream().filter(p -> p.isOpen() && !p.isLateOn(today)).count();
-        boolean canceled = futureInstallments == 0
+        List<Payment> future = payments.stream()
+                .filter(p -> p.isOpen() && !p.isTerminationFee() && !p.isLateOn(today)).toList();
+        List<Payment> overdue = payments.stream()
+                .filter(p -> p.isOpen() && !p.isTerminationFee() && p.isLateOn(today)).toList();
+        boolean canceled = future.isEmpty()
                 && payments.stream().anyMatch(p -> p.getPaymentStatus() == PaymentStatus.CANCELED);
 
         BigDecimal totalPaid = payments.stream()
@@ -83,9 +87,6 @@ public class PaymentGroupService {
                 .map(p -> p.amountDueOn(today))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // An agreement has its own rates
-        Payment inForce = payments.stream().filter(Payment::isOpen).findFirst().orElse(null);
-
         return new PaymentGroupResponse(
                 group.getId(),
                 group.getGroupName(),
@@ -97,10 +98,13 @@ public class PaymentGroupService {
                 payments.isEmpty() ? group.getTotalInstallments() : totalInstallments,
                 paidInstallments,
                 openInstallments,
-                futureInstallments,
+                future.size(),
+                amountDue(future, today),
+                overdue.size(),
+                amountDue(overdue, today),
                 canceled,
-                inForce == null ? group.getLateFeeRate() : inForce.getLateFeeRate(),
-                inForce == null ? group.getMonthlyInterestRate() : inForce.getMonthlyInterestRate(),
+                group.getLateFeeRate(),
+                group.getMonthlyInterestRate(),
                 monthlyValue,
                 totalPaid,
                 totalOverdue,
@@ -108,6 +112,10 @@ public class PaymentGroupService {
                 group.getCreationDate(),
                 group.getObservation()
         );
+    }
+
+    private static BigDecimal amountDue(List<Payment> payments, LocalDate date) {
+        return payments.stream().map(p -> p.amountDueOn(date)).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** Corrects the payer's data; the new phone is used from now on to match WhatsApp contacts. */

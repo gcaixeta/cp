@@ -17,9 +17,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
            "dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE)")
     List<Payment> findUnpaidDueBefore(@org.springframework.data.repository.query.Param("today") LocalDate today);
 
-    /** Also fetches the agreement, because the job reads its rates outside of a session. */
-    @Query("SELECT p FROM Payment p JOIN FETCH p.paymentGroup LEFT JOIN FETCH p.createdByRenegotiation " +
-           "WHERE p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE")
+    @Query("SELECT p FROM Payment p JOIN FETCH p.paymentGroup WHERE p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE")
     List<Payment> findAllOverdueWithGroup();
 
     List<Payment> findByPaymentStatus(PaymentStatus paymentStatus);
@@ -29,6 +27,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Payment> findByCreatedByRenegotiationId(Long renegotiationId);
 
     List<Payment> findByClosedByRenegotiationId(Long renegotiationId);
+
+    List<Payment> findByCreatedByTerminationId(Long terminationId);
+
+    List<Payment> findByClosedByTerminationId(Long terminationId);
 
     /** The PAID filter means "received", so it also brings the payments received late. */
     @Query(value = "SELECT * FROM payments p WHERE (CAST(:clientId AS TEXT) IS NULL OR p.client_id = :clientId) " +

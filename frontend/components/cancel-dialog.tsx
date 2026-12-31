@@ -6,7 +6,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -21,7 +20,6 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { getServerErrorMessage } from "@/lib/api"
 
 const formSchema = z.object({
-  extra: z.boolean(),
   reason: z.string().max(400, "Motivo deve ter no máximo 400 caracteres"),
 })
 
@@ -31,26 +29,24 @@ interface CancelDialogProps {
   trigger: ReactNode
   title: string
   description: string
-  /** Label of an optional checkbox, unchecked by default */
-  extraOption?: string
-  onConfirm: (reason: string | undefined, extra: boolean) => Promise<void>
+  onConfirm: (reason?: string) => Promise<void>
   onSuccess: () => void
 }
 
 /** Cancels an installment or a contract, keeping the history */
-export function CancelDialog({ trigger, title, description, extraOption, onConfirm, onSuccess }: CancelDialogProps) {
+export function CancelDialog({ trigger, title, description, onConfirm, onSuccess }: CancelDialogProps) {
   const [open, setOpen] = useState(false)
-  const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: { extra: false, reason: "" } })
+  const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: { reason: "" } })
   const isSubmitting = form.formState.isSubmitting
 
   const handleOpenChange = (next: boolean) => {
-    if (next) form.reset({ extra: false, reason: "" })
+    if (next) form.reset({ reason: "" })
     setOpen(next)
   }
 
   const onSubmit = async (values: FormValues) => {
     try {
-      await onConfirm(values.reason.trim() || undefined, values.extra)
+      await onConfirm(values.reason.trim() || undefined)
       setOpen(false)
       onSuccess()
     } catch (error) {
@@ -82,20 +78,6 @@ export function CancelDialog({ trigger, title, description, extraOption, onConfi
                 </FormItem>
               )}
             />
-            {extraOption && (
-              <FormField
-                control={form.control}
-                name="extra"
-                render={({ field }) => (
-                  <FormItem className="flex items-center gap-2">
-                    <FormControl>
-                      <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
-                    </FormControl>
-                    <FormLabel className="font-normal">{extraOption}</FormLabel>
-                  </FormItem>
-                )}
-              />
-            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>
                 Voltar

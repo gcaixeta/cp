@@ -47,7 +47,7 @@ import {
 import { CancelDialog } from "@/components/cancel-dialog"
 import { cancelPayment, getServerErrorMessage, reopenPayment, revertPaymentToPending, updatePayment, type PaymentResponse } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { formatInputCurrency, formatDisplayPhone, formatDisplayCurrency } from "@/lib/format"
+import { formatInputCurrency, formatDisplayPhone, formatDisplayCurrency, formatDisplayPercentage } from "@/lib/format"
 
 interface PaymentDetailsDialogProps {
   payment: PaymentResponse
@@ -161,6 +161,7 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
 
   const isOpen = payment.paymentStatus === "PENDING" || payment.paymentStatus === "OVERDUE"
   const isClosed = payment.paymentStatus === "CANCELED" || payment.paymentStatus === "RENEGOTIATED"
+  const undoesTermination = payment.paymentStatus === "CANCELED" && payment.termination !== null && !payment.terminationFee
 
   const handleChanged = () => {
     setOpen(false)
@@ -232,7 +233,7 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
 
                 <div className="space-y-1">
                   <FormLabel className="text-muted-foreground">Parcela</FormLabel>
-                  <p className="text-sm font-medium">{payment.installmentNumber} / {payment.totalInstallments}</p>
+                  <p className="text-sm font-medium">{payment.terminationFee ? "Multa de rescisão" : `${payment.installmentNumber} / ${payment.totalInstallments}`}</p>
                 </div>
 
                 <div className="space-y-1">
@@ -258,6 +259,15 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
                 {" "}saldo de {formatDisplayCurrency(payment.agreement.balanceValue)}, total acordado de
                 {" "}{formatDisplayCurrency(payment.agreement.totalValue)}
                 {describeDifference(payment.agreement.balanceValue, payment.agreement.totalValue)}.
+              </p>
+            )}
+
+            {payment.termination && (
+              <p className="rounded-md border bg-muted/50 p-3 text-sm">
+                Contrato cancelado em {format(parse(payment.termination.date, "yyyy-MM-dd", new Date()), "dd/MM/yyyy")}:
+                {" "}multa de rescisão de {formatDisplayPercentage(payment.termination.feeRate)} sobre
+                {" "}{formatDisplayCurrency(payment.termination.baseValue)} a vencer, no valor de
+                {" "}{formatDisplayCurrency(payment.termination.feeValue)}.
               </p>
             )}
 
@@ -417,16 +427,18 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
                 <AlertDialogTrigger asChild>
                   <Button type="button" variant="outline" disabled={isReverting}>
                     {isReverting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    {payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo" : "Reabrir parcela"}
+                    {payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo" : undoesTermination ? "Desfazer cancelamento" : "Reabrir parcela"}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>{payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo?" : "Reabrir parcela?"}</AlertDialogTitle>
+                    <AlertDialogTitle>{payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo?" : undoesTermination ? "Desfazer cancelamento?" : "Reabrir parcela?"}</AlertDialogTitle>
                     <AlertDialogDescription>
                       {payment.paymentStatus === "RENEGOTIATED"
                         ? "O acordo inteiro é desfeito: as parcelas criadas por ele são excluídas, e todas as que ele substituiu voltam a ser cobradas."
-                        : "A parcela volta a ser cobrada."}
+                        : undoesTermination
+                          ? "O cancelamento do contrato é desfeito: a multa de rescisão é excluída, e todas as parcelas canceladas com ela voltam a ser cobradas."
+                          : "A parcela volta a ser cobrada."}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

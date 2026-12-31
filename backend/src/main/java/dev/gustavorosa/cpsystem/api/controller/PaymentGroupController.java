@@ -54,7 +54,7 @@ public class PaymentGroupController {
     @PostMapping("/{id}/cancel")
     public ResponseEntity<Void> cancelPaymentGroup(@PathVariable Long id, @Valid @RequestBody CancelPaymentGroupRequest request) {
         log.info("[Entry - PaymentGroupController.cancelPaymentGroup] - Cancelling payment group with id: {}", id);
-        renegotiationService.cancelPaymentGroup(id, request.reason(), request.includeOverdue());
+        renegotiationService.cancelPaymentGroup(id, request);
         log.info("[Exit - PaymentGroupController.cancelPaymentGroup] - Payment group cancelled successfully");
         return ResponseEntity.noContent().build();
     }

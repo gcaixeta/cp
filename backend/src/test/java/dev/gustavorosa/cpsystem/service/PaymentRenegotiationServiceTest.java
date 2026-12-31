@@ -1,5 +1,6 @@
 package dev.gustavorosa.cpsystem.service;
 
+import dev.gustavorosa.cpsystem.api.request.CancelPaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest;
 import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest.Installment;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
@@ -7,10 +8,12 @@ import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
 import dev.gustavorosa.cpsystem.exception.PaymentOperationException;
 import dev.gustavorosa.cpsystem.model.Client;
+import dev.gustavorosa.cpsystem.model.ContractTermination;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.model.Renegotiation;
+import dev.gustavorosa.cpsystem.repository.ContractTerminationRepository;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
 import dev.gustavorosa.cpsystem.repository.RenegotiationRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -34,8 +38,10 @@ class PaymentRenegotiationServiceTest {
 
     private final PaymentRepository repository = mock(PaymentRepository.class);
     private final RenegotiationRepository renegotiations = mock(RenegotiationRepository.class);
+    private final ContractTerminationRepository terminations = mock(ContractTerminationRepository.class);
     private final BoletoService boletoService = mock(BoletoService.class);
-    private final PaymentRenegotiationService service = new PaymentRenegotiationService(repository, renegotiations, boletoService);
+    private final PaymentRenegotiationService service = new PaymentRenegotiationService(
+            repository, renegotiations, terminations, boletoService);
 
     @BeforeEach
     void setUp() {
@@ -76,7 +82,7 @@ class PaymentRenegotiationServiceTest {
             installments.add(new Installment(TODAY.plusMonths(i), new BigDecimal(values[i])));
         }
         BigDecimal total = installments.stream().map(Installment::value).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new RenegotiateRequest(total, installments, null, null, " combinado por telefone ");
+        return new RenegotiateRequest(total, installments, " combinado por telefone ");
     }
 
     @Test
@@ -124,7 +130,7 @@ class PaymentRenegotiationServiceTest {
     void renegotiate_shouldRefuse_whenInstallmentsDoNotAddUpToTheAgreedTotal() {
         List<Payment> contract = contract();
         var request = new RenegotiateRequest(new BigDecimal("180.00"),
-                List.of(new Installment(TODAY, new BigDecimal("18.00"))), null, null, null);
+                List.of(new Installment(TODAY, new BigDecimal("18.00"))), null);
 
         PaymentOperationException e = assertThrows(PaymentOperationException.class,
                 () -> service.renegotiate(20L, request));
@@ -138,7 +144,7 @@ class PaymentRenegotiationServiceTest {
     void renegotiate_shouldRefuse_whenNewDueDateIsPast() {
         contract();
         var request = new RenegotiateRequest(new BigDecimal("202.00"),
-                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null, null, null);
+                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null);
 
         assertThrows(PaymentOperationException.class, () -> service.renegotiate(20L, request));
     }
@@ -174,7 +180,7 @@ class PaymentRenegotiationServiceTest {
     void cancelPaymentGroup_shouldCancelOnlyFuturePayments() {
         List<Payment> contract = contract();
 
-        service.cancelPaymentGroup(20L, "desistiu", false);
+        service.cancelPaymentGroup(20L, cancelRequest("desistiu", false, null, null));
 
         assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
         assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
@@ -185,10 +191,10 @@ class PaymentRenegotiationServiceTest {
     }
 
     @Test
-    void cancelPaymentGroup_shouldAlsoCancelOverdue_whenAsked() {
+    void cancelPaymentGroup_shouldAlsoCancelOverdue_whenChosen() {
         List<Payment> contract = contract();
 
-        service.cancelPaymentGroup(20L, null, true);
+        service.cancelPaymentGroup(20L, cancelRequest(null, true, null, null));
 
         assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
         assertEquals(PaymentStatus.CANCELED, contract.get(1).getPaymentStatus());
@@ -196,23 +202,90 @@ class PaymentRenegotiationServiceTest {
     }
 
     @Test
-    void renegotiate_shouldUseAgreementRates_orKeepTheOnesInForce() {
+    void cancelPaymentGroup_shouldAskForDecision_whenThereAreOverduePayments() {
         List<Payment> contract = contract();
-        var request = new RenegotiateRequest(new BigDecimal("202.00"),
-                List.of(new Installment(TODAY, new BigDecimal("202.00"))), new BigDecimal("0.10"), null, null);
 
-        service.renegotiate(20L, request);
+        assertThrows(PaymentOperationException.class, () -> service.cancelPaymentGroup(20L, cancelRequest(null, null, null, null)));
 
-        Renegotiation renegotiation = contract.get(1).getClosedByRenegotiation();
-        assertEquals(new BigDecimal("0.10"), renegotiation.getLateFeeRate());
-        assertNull(renegotiation.getMonthlyInterestRate()); // o contrato do teste não tem juros
+        assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
+        assertEquals(PaymentStatus.PENDING, contract.get(2).getPaymentStatus());
+        verifyNoInteractions(boletoService);
+    }
 
-        // Multa de 10% do acordo, e não de 2% do contrato
-        Payment installment = Payment.builder()
-                .originalValue(new BigDecimal("100.00")).dueDate(TODAY.minusDays(15))
-                .paymentGroup(contract.get(0).getPaymentGroup()).createdByRenegotiation(renegotiation).build();
-        assertEquals(new BigDecimal("110.00"), installment.amountDueOn(TODAY));
-        assertEquals(new BigDecimal("102.00"), contract.get(1).amountDueOn(TODAY));
+    private static CancelPaymentGroupRequest cancelRequest(String reason, Boolean overdue, String rate, LocalDate dueDate) {
+        return new CancelPaymentGroupRequest(reason, overdue, rate == null ? null : new BigDecimal(rate), dueDate);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void cancelPaymentGroup_shouldChargeFeeOnlyOnFuturePayments(boolean cancelOverdue) {
+        List<Payment> contract = contract();
+        ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+
+        service.cancelPaymentGroup(20L, cancelRequest(null, cancelOverdue, "0.10", TODAY.plusDays(10)));
+
+        verify(repository).save(saved.capture());
+        PaymentResponse fee = saved.getValue().toResponse();
+        assertEquals(new BigDecimal("10.00"), fee.originalValue());
+        assertEquals(TODAY.plusDays(10), fee.dueDate());
+        assertEquals(PaymentStatus.PENDING, fee.paymentStatus());
+        assertTrue(fee.terminationFee());
+        assertEquals(new BigDecimal("100.00"), fee.termination().baseValue());
+        PaymentResponse canceled = contract.get(2).toResponse();
+        assertFalse(canceled.terminationFee());
+        assertEquals(fee.termination(), canceled.termination());
+    }
+
+    @Test
+    void cancelPaymentGroup_shouldRefuseFee_withoutDueDateOrBase() {
+        contract();
+        assertThrows(PaymentOperationException.class,
+                () -> service.cancelPaymentGroup(20L, cancelRequest(null, false, "0.10", null)));
+        assertThrows(PaymentOperationException.class,
+                () -> service.cancelPaymentGroup(20L, cancelRequest(null, false, "0.10", TODAY.minusDays(1))));
+
+        List<Payment> onlyLate = List.of(payment(2L, PaymentStatus.OVERDUE, TODAY.minusDays(15)));
+        when(repository.findByPaymentGroupId(20L)).thenReturn(onlyLate);
+        assertThrows(PaymentOperationException.class,
+                () -> service.cancelPaymentGroup(20L, cancelRequest(null, true, "0.10", TODAY)));
+        verifyNoInteractions(boletoService);
+    }
+
+    /** Parcela 1 cancelada com multa de rescisão, que é a parcela 2, na situação dada. */
+    private Payment terminationFee(PaymentStatus status) {
+        ContractTermination termination = ContractTermination.builder().id(9L).build();
+        Payment canceled = payment(1L, PaymentStatus.CANCELED, TODAY.plusDays(15));
+        canceled.setClosedByTermination(termination);
+        Payment fee = payment(2L, status, TODAY.plusDays(5));
+        fee.setCreatedByTermination(termination);
+        when(repository.findByClosedByTerminationId(9L)).thenReturn(List.of(canceled));
+        when(repository.findByCreatedByTerminationId(9L)).thenReturn(List.of(fee));
+        return fee;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"PENDING", "CANCELED"})
+    void reopen_shouldUndoTerminationAndItsFee(PaymentStatus feeStatus) {
+        Payment fee = terminationFee(feeStatus);
+
+        service.reopen(1L);
+
+        Payment reopened = repository.findById(1L).orElseThrow();
+        assertEquals(PaymentStatus.PENDING, reopened.getPaymentStatus());
+        assertNull(reopened.getClosedByTermination());
+        verify(repository).deleteAll(List.of(fee));
+        verify(terminations).delete(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"PAID", "PAID_LATE", "RENEGOTIATED"})
+    void reopen_shouldRefuse_whenTerminationFeeWasPaidOrRenegotiated(PaymentStatus feeStatus) {
+        terminationFee(feeStatus);
+
+        assertThrows(PaymentOperationException.class, () -> service.reopen(1L));
+
+        assertEquals(PaymentStatus.CANCELED, repository.findById(1L).orElseThrow().getPaymentStatus());
+        verify(repository, never()).deleteAll(anyList());
     }
 
     @Test

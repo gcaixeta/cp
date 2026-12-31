@@ -78,6 +78,20 @@ public class Payment {
     @EqualsAndHashCode.Exclude
     private Renegotiation createdByRenegotiation;
 
+    /** The cancellation of the contract, with a termination fee, that cancelled this payment. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "closed_by_termination")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ContractTermination closedByTermination;
+
+    /** Set only in the payment that charges the termination fee. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_termination")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private ContractTermination createdByTermination;
+
     /** Day it was renegotiated or cancelled. */
     @Column(name = "closed_at")
     private LocalDate closedAt;
@@ -93,33 +107,22 @@ public class Payment {
         return paymentStatus == PaymentStatus.PENDING || paymentStatus == PaymentStatus.OVERDUE;
     }
 
+    /** The fee for cancelling the contract, and not one of its installments. */
+    public boolean isTerminationFee() {
+        return createdByTermination != null;
+    }
+
     /** Renegotiated or cancelled: kept only as history. */
     public boolean isClosed() {
         return paymentStatus == PaymentStatus.CANCELED || paymentStatus == PaymentStatus.RENEGOTIATED;
-    }
-
-    /** The agreement's rate when the payment was created by one; otherwise the contract's. */
-    public BigDecimal getLateFeeRate() {
-        if (createdByRenegotiation != null) {
-            return createdByRenegotiation.getLateFeeRate();
-        }
-        return paymentGroup == null ? null : paymentGroup.getLateFeeRate();
-    }
-
-    /** The agreement's rate when the payment was created by one; otherwise the contract's. */
-    public BigDecimal getMonthlyInterestRate() {
-        if (createdByRenegotiation != null) {
-            return createdByRenegotiation.getMonthlyInterestRate();
-        }
-        return paymentGroup == null ? null : paymentGroup.getMonthlyInterestRate();
     }
 
     /** Value to pay on the given date, with late fee and interest when late. */
     public BigDecimal amountDueOn(LocalDate date) {
         return OverdueCalculator.calculateOverdueValue(
                 originalValue,
-                getLateFeeRate(),
-                getMonthlyInterestRate(),
+                paymentGroup == null ? null : paymentGroup.getLateFeeRate(),
+                paymentGroup == null ? null : paymentGroup.getMonthlyInterestRate(),
                 daysLateOn(date));
     }
 
@@ -158,8 +161,16 @@ public class Payment {
                 this.getExpectedPaymentDate(),
                 this.getClosedAt(),
                 this.getClosedReason(),
-                agreement()
+                agreement(),
+                isTerminationFee(),
+                termination()
         );
+    }
+
+    private PaymentResponse.Termination termination() {
+        ContractTermination termination = closedByTermination != null ? closedByTermination : createdByTermination;
+        return termination == null ? null : new PaymentResponse.Termination(termination.getTerminationDate(),
+                termination.getBaseValue(), termination.getFeeRate(), termination.getFeeValue());
     }
 
     private PaymentResponse.Agreement agreement() {

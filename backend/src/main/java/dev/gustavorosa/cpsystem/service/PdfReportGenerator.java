@@ -482,7 +482,7 @@ public class PdfReportGenerator {
         for (Payment p : data.allPayments()) {
             Color bgColor = alternate ? LIGHT_BG : Color.WHITE;
             addTableCell(table, p.getPayerName(), bgColor);
-            addTableCell(table, p.getInstallmentNumber() + "/" + p.getTotalInstallments(), bgColor);
+            addTableCell(table, p.isTerminationFee() ? "Rescisão" : p.getInstallmentNumber() + "/" + p.getTotalInstallments(), bgColor);
             addTableCell(table, formatDueDate(p), bgColor);
             addTableCell(table, p.getPaymentDate() != null ? p.getPaymentDate().format(DATE_FMT) : "-", bgColor);
             addTableCell(table, CURRENCY_FMT.format(p.getOriginalValue()), bgColor);

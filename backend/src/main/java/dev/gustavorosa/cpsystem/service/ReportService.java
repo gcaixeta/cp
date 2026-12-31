@@ -178,6 +178,6 @@ public class ReportService {
             return BigDecimal.ZERO;
         }
         return OverdueCalculator.calculateSurcharge(
-                payment.getOriginalValue(), payment.getLateFeeRate(), payment.getMonthlyInterestRate(), daysLate);
+                payment.getOriginalValue(), group.getLateFeeRate(), group.getMonthlyInterestRate(), daysLate);
     }
 }

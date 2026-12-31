@@ -14,8 +14,13 @@ public record PaymentGroupResponse(
         int totalInstallments,
         int paidInstallments,
         int openInstallments,
-        /** Open and not late. */
+        /** Open and not late, without the termination fee, as in the total and in the paid ones. */
         int futureInstallments,
+        BigDecimal futureInstallmentsValue,
+        /** Late, without the termination fee. */
+        int overdueInstallments,
+        /** With late fee and interest up to today. */
+        BigDecimal overdueInstallmentsValue,
         /** No installment left to fall due and at least one installment cancelled. */
         boolean canceled,
         BigDecimal lateFeeRate,

@@ -80,7 +80,7 @@ public class UpdatePaymentStatusJob {
                 }
 
                 BigDecimal newOverdueValue = OverdueCalculator.calculateOverdueValue(
-                        originalValue, payment.getLateFeeRate(), payment.getMonthlyInterestRate(), daysOverdue);
+                        originalValue, group.getLateFeeRate(), group.getMonthlyInterestRate(), daysOverdue);
 
                 // Só atualiza se o valor mudou ou se é uma nova data
                 if (payment.getOverdueValue() == null ||

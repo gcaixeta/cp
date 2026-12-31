@@ -180,7 +180,7 @@ public class PaymentService {
 
         BigDecimal originalValue = payment.getOriginalValue();
         BigDecimal newOverdueValue = OverdueCalculator.calculateOverdueValue(
-                originalValue, payment.getLateFeeRate(), payment.getMonthlyInterestRate(), daysOverdue);
+                originalValue, group.getLateFeeRate(), group.getMonthlyInterestRate(), daysOverdue);
 
         payment.setOverdueValue(newOverdueValue);
         payment.setOverdueValueDate(referenceDate);

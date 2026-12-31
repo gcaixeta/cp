@@ -96,7 +96,7 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
       enableSorting: false,
       cell: ({ row }) => (
         <div className={cn("text-center", row.depth > 0 && "text-xs")}>
-          {row.original.installmentNumber} / {row.original.totalInstallments}
+          {row.original.terminationFee ? "Rescisão" : `${row.original.installmentNumber} / ${row.original.totalInstallments}`}
         </div>
       ),
     },

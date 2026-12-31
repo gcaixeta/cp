@@ -31,11 +31,11 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Ban, Plus, ClipboardList, Trash2 } from "lucide-react"
-import { CancelDialog } from "@/components/cancel-dialog"
+import { Plus, ClipboardList, Trash2 } from "lucide-react"
+import { PaymentGroupCancelDialog } from "@/components/payment-group-cancel-dialog"
 import { PaymentGroupEditDialog } from "@/components/payment-group-edit-dialog"
 import { PaymentGroupRenegotiateDialog } from "@/components/payment-group-renegotiate-dialog"
-import { fetchClients, fetchPaymentGroups, cancelPaymentGroup, deletePaymentGroup, getServerErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
+import { fetchClients, fetchPaymentGroups, deletePaymentGroup, getServerErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
 import { formatDisplayCurrency } from "@/lib/format"
 
 export default function PaymentGroupsPage() {
@@ -195,19 +195,8 @@ export default function PaymentGroupsPage() {
                             {group.openInstallments > 0 && (
                               <PaymentGroupRenegotiateDialog group={group} onSuccess={loadGroups} />
                             )}
-                            {group.openInstallments > 0 && (
-                              <CancelDialog
-                                trigger={
-                                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="Cancelar contrato">
-                                    <Ban className="h-4 w-4" />
-                                  </Button>
-                                }
-                                title="Cancelar contrato"
-                                description={`Parcelas a vencer que serão canceladas: ${group.futureInstallments}. As já pagas continuam no histórico.${group.totalOverdue > 0 ? " As atrasadas continuam sendo cobradas, a menos que você marque a opção abaixo." : ""}`}
-                                extraOption={group.totalOverdue > 0 ? `Cancelar também as atrasadas (${formatDisplayCurrency(group.totalOverdue)})` : undefined}
-                                onConfirm={(reason, includeOverdue) => cancelPaymentGroup(group.id, reason, includeOverdue)}
-                                onSuccess={loadGroups}
-                              />
+                            {group.futureInstallments + group.overdueInstallments > 0 && (
+                              <PaymentGroupCancelDialog group={group} onSuccess={loadGroups} />
                             )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>

@@ -35,13 +35,6 @@ public class Renegotiation {
     @Column(name = "total_value", nullable = false)
     private BigDecimal totalValue;
 
-    /** Rates of the installments of the agreement, instead of the contract's. */
-    @Column(name = "late_fee_rate", precision = 10, scale = 4)
-    private BigDecimal lateFeeRate;
-
-    @Column(name = "monthly_interest_rate", precision = 10, scale = 4)
-    private BigDecimal monthlyInterestRate;
-
     @Column(length = 400)
     private String reason;
 }

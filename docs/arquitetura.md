@@ -147,6 +147,8 @@ erDiagram
     payments ||--o| boletos : "pode ter"
     payment_groups ||--o{ renegotiations : "tem acordos"
     renegotiations |o--o{ payments : "substitui e cria"
+    payment_groups ||--o{ contract_terminations : "cancelado com multa"
+    contract_terminations |o--o{ payments : "cancela e cobra"
     payment_groups |o--o{ whatsapp_messages : "registra contatos"
 
     clients {
@@ -302,10 +304,12 @@ A renegociação vale para o contrato inteiro. O saldo devedor soma as parcelas 
 
 - Cada acordo é um registro em `renegotiations`. As parcelas antigas viram `RENEGOTIATED` e apontam para ele em `closed_by_renegotiation`; as novas, em `created_by_renegotiation`.
 - O total do acordo pode ser maior ou menor que o saldo devedor. `renegotiations` guarda os dois (`balance_value` e `total_value`), e as novas parcelas somam o total. Se uma delas atrasar, multa e juros incidem sobre o valor dela.
-- O acordo tem taxas próprias de multa e juros, que valem só para as parcelas dele.
 - Boletos emitidos pelo sistema são cancelados antes no banco. Se o banco recusar, nenhuma parcela muda.
 - Desfazer o acordo exclui as novas parcelas e devolve as antigas à cobrança. Só é possível enquanto as novas estiverem todas em aberto.
-- Cancelar um contrato cancela as parcelas a vencer. As pagas ficam no histórico, e as atrasadas continuam em cobrança, a menos que se peça para cancelá-las também. Excluir continua apagando tudo.
+- Cancelar um contrato cancela as parcelas a vencer. As pagas ficam no histórico. Se houver atrasadas, quem cancela decide, caso a caso, se elas continuam em cobrança ou também são canceladas.
+- O cancelamento pode ter multa de rescisão: um percentual sobre a soma das parcelas a vencer, sem as atrasadas (`terminationFeeBase`). Ela vira uma cobrança nova, com vencimento próprio, e `contract_terminations` guarda a base, o percentual e o valor. Não conta como parcela do contrato, mas entra no saldo devedor. Se atrasar, tem multa e juros como as parcelas.
+- Desfazer um cancelamento com multa de rescisão reabre todas as parcelas canceladas com ela e exclui a multa. Se a multa já foi paga ou renegociada, não é possível. Sem multa, cada parcela é reaberta separadamente.
+- Excluir continua apagando tudo.
 
 ### Geração de boletos
 
