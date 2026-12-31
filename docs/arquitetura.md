@@ -135,7 +135,12 @@ Pacotes em `backend/src/main/java/dev/gustavorosa/cpsystem/`:
 | `service/`, `model/`, `repository/` | Regras de negócio, entidades e acesso a dados |
 | `exception/` | Conversão de exceções em respostas HTTP |
 
-No frontend, `lib/api.ts` concentra as chamadas à API, `lib/auth.ts` cuida do token e `components/auth-guard.tsx` protege as páginas.
+No frontend, `lib/api.ts` concentra as chamadas à API, `lib/auth.ts` cuida do token e `components/auth-guard.tsx` protege as páginas. As telas da CP seguem os mesmos blocos:
+
+- `components/ui/` são os componentes do shadcn/ui; `components/page.tsx`, `filters.tsx`, `payment-status.tsx` e `date-field.tsx` montam as telas com eles.
+- `lib/use-load.ts` carrega os dados de cada tela e trata erro e nova tentativa; `lib/dates.ts` e `lib/payments.ts` concentram datas e situação da parcela.
+- `/payment-groups/{id}` mostra o contrato inteiro. Com `?renegotiate=1` ou `?cancel=1`, já abre a renegociação ou o cancelamento.
+- As marcações da tela Hoje e do aviso do próximo mês ficam só no navegador (`lib/use-marks.ts`): não vão para o servidor nem aparecem em outro aparelho.
 
 ## Modelo de dados
 
@@ -283,6 +288,7 @@ sequenceDiagram
 - As telas ficam em `/cliente`, com sessão própria no navegador (`lib/client-auth.ts`), separada da sessão da CP.
 - O link do convite é `https://<domínio>/cliente/convite#<inviteToken>`. O token vai depois do `#` porque esse trecho não chega ao servidor e, assim, não aparece nos logs.
 - `components/portal/` não lê a sessão: recebe do `PortalShell` de onde vêm os dados (`api`) e o caminho das telas (`basePath`).
+- A CP cria, renova e bloqueia o acesso em Clientes, no cadastro de cada um. "Ver como o cliente" abre as mesmas telas em `/clients/{id}/preview`, com a sessão da CP.
 - Se um telefone tem contratos com dois clientes, os contatos dele não aparecem para nenhum dos dois, porque não há como saber de qual dívida tratam.
 
 ### Status da parcela

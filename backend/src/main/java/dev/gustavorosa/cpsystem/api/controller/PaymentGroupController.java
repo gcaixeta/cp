@@ -5,6 +5,7 @@ import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
 import jakarta.validation.Valid;
+import dev.gustavorosa.cpsystem.api.response.PaymentGroupDetailsResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.service.PaymentGroupService;
@@ -33,6 +34,14 @@ public class PaymentGroupController {
         List<PaymentGroupResponse> groups = paymentGroupService.findAllPaymentGroups(clientId);
         log.info("[Exit - PaymentGroupController.findAllPaymentGroups] - Found {} payment groups", groups.size());
         return groups;
+    }
+
+    @GetMapping("/{id}")
+    public PaymentGroupDetailsResponse findPaymentGroup(@PathVariable Long id) {
+        log.info("[Entry - PaymentGroupController.findPaymentGroup] - Fetching payment group with id: {}", id);
+        PaymentGroupDetailsResponse details = paymentGroupService.findPaymentGroupDetails(id);
+        log.info("[Exit - PaymentGroupController.findPaymentGroup] - Payment group {} has {} payments", id, details.payments().size());
+        return details;
     }
 
     @PutMapping("/{id}")

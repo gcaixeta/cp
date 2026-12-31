@@ -1,10 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
-import { Loader2, PencilIcon } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -25,7 +25,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form"
-import { updatePaymentGroup, type PaymentGroupListItem } from "@/lib/api"
+import { toast } from "sonner"
+import { getServerErrorMessage, updatePaymentGroup, type PaymentGroupListItem } from "@/lib/api"
 import { formatPhone } from "@/lib/format"
 
 const formSchema = z.object({
@@ -38,10 +39,11 @@ type FormValues = z.infer<typeof formSchema>
 
 interface PaymentGroupEditDialogProps {
   group: PaymentGroupListItem
+  trigger?: ReactNode
   onSuccess: () => void
 }
 
-export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDialogProps) {
+export function PaymentGroupEditDialog({ group, trigger, onSuccess }: PaymentGroupEditDialogProps) {
   const [open, setOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -70,10 +72,11 @@ export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDia
         observation: values.observation,
       })
       setOpen(false)
+      toast("Contrato atualizado")
       onSuccess()
     } catch (error) {
       console.error("Failed to update payment group:", error)
-      alert("Erro ao atualizar grupo de pagamento. Por favor, tente novamente.")
+      toast.error(getServerErrorMessage(error, "Não foi possível salvar. Tente de novo."))
     } finally {
       setIsSubmitting(false)
     }
@@ -82,15 +85,13 @@ export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDia
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="Editar grupo">
-          <PencilIcon className="h-4 w-4" />
-        </Button>
+        {trigger ?? <Button variant="outline">Editar</Button>}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Editar Grupo de Pagamento</DialogTitle>
+          <DialogTitle>Editar contrato</DialogTitle>
           <DialogDescription>
-            Corrija os dados do pagador. O nome é atualizado em todas as parcelas do grupo.
+            Corrija os dados do pagador. O nome é atualizado em todas as parcelas do contrato.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -100,7 +101,7 @@ export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDia
               name="payerName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Nome do Pagador</FormLabel>
+                  <FormLabel>Nome do pagador</FormLabel>
                   <FormControl>
                     <Input {...field} />
                   </FormControl>
@@ -113,7 +114,7 @@ export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDia
               name="payerPhone"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Telefone do Pagador (opcional)</FormLabel>
+                  <FormLabel>Telefone do pagador (opcional)</FormLabel>
                   <FormControl>
                     <Input
                       placeholder="(00) 00000-0000"
@@ -144,10 +145,10 @@ export function PaymentGroupEditDialog({ group, onSuccess }: PaymentGroupEditDia
             />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>
-                Cancelar
+                Voltar
               </Button>
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="animate-spin" />}
                 {isSubmitting ? "Salvando..." : "Salvar"}
               </Button>
             </DialogFooter>
