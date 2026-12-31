@@ -6,6 +6,9 @@ CREATE TABLE renegotiations (
     -- O total acordado pode ser maior ou menor que o saldo devedor do dia.
     balance_value DECIMAL(12,2) NOT NULL,
     total_value DECIMAL(12,2) NOT NULL,
+    -- Taxas do acordo, usadas nas parcelas dele no lugar das do contrato.
+    late_fee_rate DECIMAL(10,4),
+    monthly_interest_rate DECIMAL(10,4),
     reason VARCHAR(400),
 
     CONSTRAINT fk_renegotiation_payment_group

@@ -76,7 +76,7 @@ class PaymentRenegotiationServiceTest {
             installments.add(new Installment(TODAY.plusMonths(i), new BigDecimal(values[i])));
         }
         BigDecimal total = installments.stream().map(Installment::value).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new RenegotiateRequest(total, installments, " combinado por telefone ");
+        return new RenegotiateRequest(total, installments, null, null, " combinado por telefone ");
     }
 
     @Test
@@ -124,7 +124,7 @@ class PaymentRenegotiationServiceTest {
     void renegotiate_shouldRefuse_whenInstallmentsDoNotAddUpToTheAgreedTotal() {
         List<Payment> contract = contract();
         var request = new RenegotiateRequest(new BigDecimal("180.00"),
-                List.of(new Installment(TODAY, new BigDecimal("18.00"))), null);
+                List.of(new Installment(TODAY, new BigDecimal("18.00"))), null, null, null);
 
         PaymentOperationException e = assertThrows(PaymentOperationException.class,
                 () -> service.renegotiate(20L, request));
@@ -138,7 +138,7 @@ class PaymentRenegotiationServiceTest {
     void renegotiate_shouldRefuse_whenNewDueDateIsPast() {
         contract();
         var request = new RenegotiateRequest(new BigDecimal("202.00"),
-                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null);
+                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null, null, null);
 
         assertThrows(PaymentOperationException.class, () -> service.renegotiate(20L, request));
     }
@@ -174,7 +174,7 @@ class PaymentRenegotiationServiceTest {
     void cancelPaymentGroup_shouldCancelOnlyFuturePayments() {
         List<Payment> contract = contract();
 
-        service.cancelPaymentGroup(20L, "desistiu");
+        service.cancelPaymentGroup(20L, "desistiu", false);
 
         assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
         assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
@@ -182,6 +182,37 @@ class PaymentRenegotiationServiceTest {
         assertEquals("desistiu", contract.get(2).getClosedReason());
         verify(boletoService).cancelBoletoOfPayment(3L);
         verifyNoMoreInteractions(boletoService);
+    }
+
+    @Test
+    void cancelPaymentGroup_shouldAlsoCancelOverdue_whenAsked() {
+        List<Payment> contract = contract();
+
+        service.cancelPaymentGroup(20L, null, true);
+
+        assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
+        assertEquals(PaymentStatus.CANCELED, contract.get(1).getPaymentStatus());
+        assertEquals(PaymentStatus.CANCELED, contract.get(2).getPaymentStatus());
+    }
+
+    @Test
+    void renegotiate_shouldUseAgreementRates_orKeepTheOnesInForce() {
+        List<Payment> contract = contract();
+        var request = new RenegotiateRequest(new BigDecimal("202.00"),
+                List.of(new Installment(TODAY, new BigDecimal("202.00"))), new BigDecimal("0.10"), null, null);
+
+        service.renegotiate(20L, request);
+
+        Renegotiation renegotiation = contract.get(1).getClosedByRenegotiation();
+        assertEquals(new BigDecimal("0.10"), renegotiation.getLateFeeRate());
+        assertNull(renegotiation.getMonthlyInterestRate()); // o contrato do teste não tem juros
+
+        // Multa de 10% do acordo, e não de 2% do contrato
+        Payment installment = Payment.builder()
+                .originalValue(new BigDecimal("100.00")).dueDate(TODAY.minusDays(15))
+                .paymentGroup(contract.get(0).getPaymentGroup()).createdByRenegotiation(renegotiation).build();
+        assertEquals(new BigDecimal("110.00"), installment.amountDueOn(TODAY));
+        assertEquals(new BigDecimal("102.00"), contract.get(1).amountDueOn(TODAY));
     }
 
     @Test

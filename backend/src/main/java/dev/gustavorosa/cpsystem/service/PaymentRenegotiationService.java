@@ -67,6 +67,9 @@ public class PaymentRenegotiationService {
                 .agreementDate(today)
                 .balanceValue(balance)
                 .totalValue(agreed)
+                .lateFeeRate(request.lateFeeRate() != null ? request.lateFeeRate() : first.getLateFeeRate())
+                .monthlyInterestRate(request.monthlyInterestRate() != null
+                        ? request.monthlyInterestRate() : first.getMonthlyInterestRate())
                 .reason(normalize(request.reason()))
                 .build());
         open.forEach(p -> {
@@ -105,19 +108,19 @@ public class PaymentRenegotiationService {
         return paymentRepository.save(payment).toResponse();
     }
 
-    /** Cancels the installments still to fall due. What was paid stays, and what is late is still owed. */
+    /** Cancels the installments still to fall due. What was paid stays, and what is late is still owed unless asked. */
     @Transactional
-    public void cancelPaymentGroup(Long paymentGroupId, String reason) {
+    public void cancelPaymentGroup(Long paymentGroupId, String reason, boolean includeOverdue) {
         LocalDate today = LocalDate.now();
-        List<Payment> future = findOpenPayments(paymentGroupId).stream()
-                .filter(p -> !p.isLateOn(today))
+        List<Payment> toCancel = findOpenPayments(paymentGroupId).stream()
+                .filter(p -> includeOverdue || !p.isLateOn(today))
                 .toList();
-        if (future.isEmpty()) {
-            throw new PaymentOperationException("Este contrato não tem parcelas a vencer.");
+        if (toCancel.isEmpty()) {
+            throw new PaymentOperationException("Este contrato não tem parcelas a cancelar.");
         }
-        future.forEach(p -> boletoService.cancelBoletoOfPayment(p.getId()));
-        future.forEach(p -> close(p, PaymentStatus.CANCELED, reason));
-        paymentRepository.saveAll(future);
+        toCancel.forEach(p -> boletoService.cancelBoletoOfPayment(p.getId()));
+        toCancel.forEach(p -> close(p, PaymentStatus.CANCELED, reason));
+        paymentRepository.saveAll(toCancel);
     }
 
     /** Undoes the cancellation of a payment, or the whole agreement that replaced it. */

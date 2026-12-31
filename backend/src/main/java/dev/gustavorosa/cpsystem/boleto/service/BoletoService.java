@@ -67,8 +67,8 @@ public class BoletoService {
             .payerDocument(payment.getPayerDocument())
             .payerPhone(payment.getPaymentGroup().getPayerPhone())
             .description(payment.getPaymentGroup().getGroupName())
-            .lateFeeRate(payment.getPaymentGroup().getLateFeeRate())
-            .monthlyInterestRate(payment.getPaymentGroup().getMonthlyInterestRate())
+            .lateFeeRate(payment.getLateFeeRate())
+            .monthlyInterestRate(payment.getMonthlyInterestRate())
             .build();
         
         // 5 e 6. Selecionar a estratégia do banco e gerar o boleto

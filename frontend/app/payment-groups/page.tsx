@@ -195,7 +195,7 @@ export default function PaymentGroupsPage() {
                             {group.openInstallments > 0 && (
                               <PaymentGroupRenegotiateDialog group={group} onSuccess={loadGroups} />
                             )}
-                            {group.futureInstallments > 0 && (
+                            {group.openInstallments > 0 && (
                               <CancelDialog
                                 trigger={
                                   <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="Cancelar contrato">
@@ -203,8 +203,9 @@ export default function PaymentGroupsPage() {
                                   </Button>
                                 }
                                 title="Cancelar contrato"
-                                description={`Parcelas a vencer que serão canceladas: ${group.futureInstallments}. As já pagas continuam no histórico, e as atrasadas continuam sendo cobradas.`}
-                                onConfirm={(reason) => cancelPaymentGroup(group.id, reason)}
+                                description={`Parcelas a vencer que serão canceladas: ${group.futureInstallments}. As já pagas continuam no histórico.${group.totalOverdue > 0 ? " As atrasadas continuam sendo cobradas, a menos que você marque a opção abaixo." : ""}`}
+                                extraOption={group.totalOverdue > 0 ? `Cancelar também as atrasadas (${formatDisplayCurrency(group.totalOverdue)})` : undefined}
+                                onConfirm={(reason, includeOverdue) => cancelPaymentGroup(group.id, reason, includeOverdue)}
                                 onSuccess={loadGroups}
                               />
                             )}

@@ -192,6 +192,9 @@ export async function revertPaymentToPending(paymentId: number): Promise<void> {
 export async function renegotiatePaymentGroup(id: number, data: {
   totalValue: number;
   installments: { dueDate: string; value: number }[];
+  /** Fractions (0.02 = 2%) */
+  lateFeeRate: number;
+  monthlyInterestRate: number;
   reason?: string;
 }): Promise<PaymentResponse[]> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/renegotiate`, {
@@ -309,11 +312,11 @@ export async function updatePaymentGroup(id: number, data: {
   return handleResponse<PaymentGroupListItem>(response);
 }
 
-/** Cancels the installments still to fall due; paid and late ones stay */
-export async function cancelPaymentGroup(id: number, reason?: string): Promise<void> {
+/** Cancels the installments still to fall due and, if asked, the late ones. Paid ones stay */
+export async function cancelPaymentGroup(id: number, reason?: string, includeOverdue = false): Promise<void> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({ reason, includeOverdue }),
   });
   return handleResponse<void>(response);
 }

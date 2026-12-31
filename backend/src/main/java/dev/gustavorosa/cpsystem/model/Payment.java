@@ -98,12 +98,28 @@ public class Payment {
         return paymentStatus == PaymentStatus.CANCELED || paymentStatus == PaymentStatus.RENEGOTIATED;
     }
 
+    /** The agreement's rate when the payment was created by one; otherwise the contract's. */
+    public BigDecimal getLateFeeRate() {
+        if (createdByRenegotiation != null) {
+            return createdByRenegotiation.getLateFeeRate();
+        }
+        return paymentGroup == null ? null : paymentGroup.getLateFeeRate();
+    }
+
+    /** The agreement's rate when the payment was created by one; otherwise the contract's. */
+    public BigDecimal getMonthlyInterestRate() {
+        if (createdByRenegotiation != null) {
+            return createdByRenegotiation.getMonthlyInterestRate();
+        }
+        return paymentGroup == null ? null : paymentGroup.getMonthlyInterestRate();
+    }
+
     /** Value to pay on the given date, with late fee and interest when late. */
     public BigDecimal amountDueOn(LocalDate date) {
         return OverdueCalculator.calculateOverdueValue(
                 originalValue,
-                paymentGroup == null ? null : paymentGroup.getLateFeeRate(),
-                paymentGroup == null ? null : paymentGroup.getMonthlyInterestRate(),
+                getLateFeeRate(),
+                getMonthlyInterestRate(),
                 daysLateOn(date));
     }
 

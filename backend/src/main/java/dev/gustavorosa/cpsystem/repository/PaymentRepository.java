@@ -17,7 +17,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
            "dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE)")
     List<Payment> findUnpaidDueBefore(@org.springframework.data.repository.query.Param("today") LocalDate today);
 
-    @Query("SELECT p FROM Payment p JOIN FETCH p.paymentGroup WHERE p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE")
+    /** Also fetches the agreement, because the job reads its rates outside of a session. */
+    @Query("SELECT p FROM Payment p JOIN FETCH p.paymentGroup LEFT JOIN FETCH p.createdByRenegotiation " +
+           "WHERE p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE")
     List<Payment> findAllOverdueWithGroup();
 
     List<Payment> findByPaymentStatus(PaymentStatus paymentStatus);

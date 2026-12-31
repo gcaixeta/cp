@@ -83,6 +83,9 @@ public class PaymentGroupService {
                 .map(p -> p.amountDueOn(today))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        // An agreement has its own rates
+        Payment inForce = payments.stream().filter(Payment::isOpen).findFirst().orElse(null);
+
         return new PaymentGroupResponse(
                 group.getId(),
                 group.getGroupName(),
@@ -96,8 +99,8 @@ public class PaymentGroupService {
                 openInstallments,
                 futureInstallments,
                 canceled,
-                group.getLateFeeRate(),
-                group.getMonthlyInterestRate(),
+                inForce == null ? group.getLateFeeRate() : inForce.getLateFeeRate(),
+                inForce == null ? group.getMonthlyInterestRate() : inForce.getMonthlyInterestRate(),
                 monthlyValue,
                 totalPaid,
                 totalOverdue,

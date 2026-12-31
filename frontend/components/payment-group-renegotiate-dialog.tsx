@@ -21,12 +21,16 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getServerErrorMessage, renegotiatePaymentGroup, type PaymentGroupListItem } from "@/lib/api"
-import { formatDisplayCurrency, formatInputCurrency } from "@/lib/format"
+import { formatDisplayCurrency, formatInputCurrency, formatInputPercentage } from "@/lib/format"
 
 const MAX_INSTALLMENTS = 60
 
 const today = () => format(new Date(), "yyyy-MM-dd")
 const toCents = (value: string) => parseInt(value.replace(/\D/g, "") || "0", 10)
+
+const toRate = (value: string) => parseInt(value.replace(/\D/g, "") || "0", 10) / 10000
+const fromRate = (rate: number | null) => formatInputPercentage(String(Math.round((rate ?? 0) * 10000)))
+const percentage = z.string().refine((value) => toRate(value) <= 1, "Use no máximo 100%")
 
 const formSchema = z.object({
   total: z.string().refine((value) => toCents(value) > 0, "Informe o total"),
@@ -34,6 +38,8 @@ const formSchema = z.object({
     dueDate: z.string().min(1, "Informe a data").refine((date) => !date || date >= today(), "Use hoje ou uma data futura"),
     value: z.string().refine((value) => toCents(value) > 0, "Informe o valor"),
   })),
+  lateFeeRate: percentage,
+  monthlyInterestRate: percentage,
   reason: z.string().max(400, "Observação deve ter no máximo 400 caracteres"),
 })
 
@@ -62,7 +68,7 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { total: "", installments: [], reason: "" },
+    defaultValues: { total: "", installments: [], lateFeeRate: "", monthlyInterestRate: "", reason: "" },
   })
   const { fields, replace } = useFieldArray({ control: form.control, name: "installments" })
   const installments = useWatch({ control: form.control, name: "installments" })
@@ -74,7 +80,13 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
   const handleOpenChange = (next: boolean) => {
     if (next) {
       setError(null)
-      form.reset({ total: formatInputCurrency(String(balanceCents)), installments: buildInstallments(1, balanceCents, ""), reason: "" })
+      form.reset({
+        total: formatInputCurrency(String(balanceCents)),
+        installments: buildInstallments(1, balanceCents, ""),
+        lateFeeRate: fromRate(group.lateFeeRate),
+        monthlyInterestRate: fromRate(group.monthlyInterestRate),
+        reason: "",
+      })
     }
     setOpen(next)
   }
@@ -98,6 +110,8 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
       await renegotiatePaymentGroup(group.id, {
         totalValue: toCents(values.total) / 100,
         installments: values.installments.map((i) => ({ dueDate: i.dueDate, value: toCents(i.value) / 100 })),
+        lateFeeRate: toRate(values.lateFeeRate),
+        monthlyInterestRate: toRate(values.monthlyInterestRate),
         reason: values.reason.trim() || undefined,
       })
       setOpen(false)
@@ -210,6 +224,43 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
                 />
               </div>
             ))}
+
+            <div className="grid grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="lateFeeRate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Multa por atraso (%)</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="numeric"
+                        {...field}
+                        onChange={(e) => field.onChange(formatInputPercentage(e.target.value))}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="monthlyInterestRate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Juros ao mês (%)</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="numeric"
+                        {...field}
+                        onChange={(e) => field.onChange(formatInputPercentage(e.target.value))}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
 
             <FormField
               control={form.control}

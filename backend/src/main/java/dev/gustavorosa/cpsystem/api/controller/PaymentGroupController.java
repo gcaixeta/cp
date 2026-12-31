@@ -1,6 +1,6 @@
 package dev.gustavorosa.cpsystem.api.controller;
 
-import dev.gustavorosa.cpsystem.api.request.CancelRequest;
+import dev.gustavorosa.cpsystem.api.request.CancelPaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
@@ -52,9 +52,9 @@ public class PaymentGroupController {
     }
 
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<Void> cancelPaymentGroup(@PathVariable Long id, @Valid @RequestBody CancelRequest request) {
+    public ResponseEntity<Void> cancelPaymentGroup(@PathVariable Long id, @Valid @RequestBody CancelPaymentGroupRequest request) {
         log.info("[Entry - PaymentGroupController.cancelPaymentGroup] - Cancelling payment group with id: {}", id);
-        renegotiationService.cancelPaymentGroup(id, request.reason());
+        renegotiationService.cancelPaymentGroup(id, request.reason(), request.includeOverdue());
         log.info("[Exit - PaymentGroupController.cancelPaymentGroup] - Payment group cancelled successfully");
         return ResponseEntity.noContent().build();
     }
