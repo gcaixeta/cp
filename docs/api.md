@@ -24,8 +24,9 @@ curl -X POST http://localhost:8080/v1/auth/login \
 |---|---|---|
 | `GET` | `/v1/client` | Lista |
 | `GET` | `/v1/client/{id}` | Detalhe |
+| `GET` | `/v1/client/contract-expirations` | Clientes cujo contrato com a CP está para vencer ou já venceu, do mais antigo ao mais novo. Entram no dia 30 do mês anterior (em fevereiro, no último dia) e saem quando o vencimento é alterado |
 | `POST` | `/v1/client` | Cria |
-| `PUT` | `/v1/client/{id}` | Atualiza |
+| `PUT` | `/v1/client/{id}` | Atualiza os campos enviados. `contractEndDate` é o vencimento do contrato com a CP; para retirá-lo, envie `clearContractEndDate: true` |
 | `DELETE` | `/v1/client/{id}` | Cancela no banco os boletos em aberto e exclui o cliente com seus contratos |
 | `GET` | `/v1/clients/{id}/whatsapp-stats` | Estatísticas de contato. Filtros: `from`, `to` |
 | `GET` | `/v1/clients/{id}/whatsapp-messages` | Histórico paginado. Filtros: `from`, `to`, `paymentGroupId`, `direction`, `page`, `size` (máximo 500) |

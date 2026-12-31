@@ -159,6 +159,7 @@ erDiagram
         varchar bank "define o banco do boleto"
         decimal late_fee_rate
         decimal monthly_interest_rate
+        date contract_end_date "contrato com a CP"
     }
     client_accesses {
         bigint id PK

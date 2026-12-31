@@ -51,6 +51,7 @@ const formSchema = z.object({
   bank: z.string().optional(),
   lateFeeRate: z.string().optional(),
   monthlyInterestRate: z.string().optional(),
+  contractEndDate: z.string().optional(),
 })
 
 export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogProps) {
@@ -69,6 +70,7 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
       bank: "",
       lateFeeRate: "",
       monthlyInterestRate: "",
+      contractEndDate: "",
     },
   })
 
@@ -82,6 +84,7 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
         bank: client.bank || "",
         lateFeeRate: client.lateFeeRate ? (client.lateFeeRate * 100).toFixed(2).replace(".", ",") : "",
         monthlyInterestRate: client.monthlyInterestRate ? (client.monthlyInterestRate * 100).toFixed(2).replace(".", ",") : "",
+        contractEndDate: client.contractEndDate || "",
       })
     }
   }, [open, client, form])
@@ -106,6 +109,8 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
         bank: values.bank || undefined,
         lateFeeRate,
         monthlyInterestRate,
+        contractEndDate: values.contractEndDate || undefined,
+        clearContractEndDate: !values.contractEndDate,
       })
 
       setOpen(false)
@@ -306,6 +311,25 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
                     )}
                   />
                 </div>
+              </div>
+
+              {/* Contrato com a CP */}
+              <div className="space-y-4 pt-2">
+                <h3 className="text-lg font-medium">Contrato com a CP (Opcional)</h3>
+
+                <FormField
+                  control={form.control}
+                  name="contractEndDate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Vencimento do contrato</FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
               </div>
             </form>
           </Form>
