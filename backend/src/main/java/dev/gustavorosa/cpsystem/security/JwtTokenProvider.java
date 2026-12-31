@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Optional;
 
 @Component
 public class JwtTokenProvider {
@@ -43,6 +44,44 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    /** Session of the client area. It never carries an email, so it can never be taken for the CP's own. */
+    public record ClientSession(Long accessId, int version) {
+    }
+
+    private static final String CLIENT_ACCESS_CLAIM = "clientAccess";
+    private static final String VERSION_CLAIM = "version";
+
+    public String generateClientToken(Long accessId, int version) {
+        Date now = new Date();
+        return Jwts.builder()
+                .claim(CLIENT_ACCESS_CLAIM, accessId)
+                .claim(VERSION_CLAIM, version)
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + jwtExpirationMs))
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    /** Empty when the (valid) token is not from the client area. */
+    public Optional<ClientSession> getClientSession(String token) {
+        return toClientSession(Jwts.parser()
+                .verifyWith(getSigningKey())
+                .build()
+                .parseSignedClaims(token)
+                .getPayload());
+    }
+
+    public Optional<ClientSession> getClientSessionFromExpiredToken(String token) {
+        return refreshableClaims(token).flatMap(this::toClientSession);
+    }
+
+    private Optional<ClientSession> toClientSession(Claims claims) {
+        Long accessId = claims.get(CLIENT_ACCESS_CLAIM, Long.class);
+        Integer version = claims.get(VERSION_CLAIM, Integer.class);
+        return accessId == null || version == null
+                ? Optional.empty() : Optional.of(new ClientSession(accessId, version));
+    }
+
     public String getEmailFromToken(String token) {
         Claims claims = Jwts.parser()
                 .verifyWith(getSigningKey())
@@ -73,6 +112,11 @@ public class JwtTokenProvider {
     }
 
     public String getEmailFromExpiredToken(String token) {
+        return refreshableClaims(token).map(Claims::getSubject).orElse(null);
+    }
+
+    /** Claims of a genuine token that has expired, but not longer ago than the refresh window. */
+    private Optional<Claims> refreshableClaims(String token) {
         try {
             Jwts.parser()
                     .verifyWith(getSigningKey())
@@ -80,9 +124,11 @@ public class JwtTokenProvider {
                     .parseSignedClaims(token);
         } catch (ExpiredJwtException ex) {
             Date refreshLimit = new Date(ex.getClaims().getExpiration().getTime() + jwtRefreshWindowMs);
-            return new Date().before(refreshLimit) ? ex.getClaims().getSubject() : null;
+            return new Date().before(refreshLimit) ? Optional.of(ex.getClaims()) : Optional.empty();
+        } catch (JwtException | IllegalArgumentException ex) {
+            logger.warn("Refresh refused: invalid JWT token");
         }
-        return null;
+        return Optional.empty();
     }
 
     public long getExpirationMs() {
