@@ -102,7 +102,14 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
       accessorKey: "dueDate",
       header: ({ column }) => <SortableHeader label="Vencimento" column={column} />,
       cell: ({ row }) => (
-        <span className={cn(row.depth > 0 && "text-xs")}>{formatDate(row.original.dueDate)}</span>
+        <div className={cn(row.depth > 0 && "text-xs")}>
+          {formatDate(row.original.dueDate)}
+          {row.original.effectiveDueDate !== row.original.dueDate && (
+            <div className="whitespace-nowrap text-xs text-muted-foreground">
+              até {formatDate(row.original.effectiveDueDate)}
+            </div>
+          )}
+        </div>
       ),
     },
     {

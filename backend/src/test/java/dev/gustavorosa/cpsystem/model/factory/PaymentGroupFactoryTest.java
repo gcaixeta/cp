@@ -61,18 +61,18 @@ class PaymentGroupFactoryTest {
                 .totalInstallments(2)
                 .build();
 
-        LocalDate yesterday = LocalDate.now().minusDays(1);
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        // 15 dias: passa de qualquer sequência de fim de semana e feriados
+        LocalDate pastDueDate = LocalDate.now().minusDays(15);
 
         CreatePaymentGroupRequest request = new CreatePaymentGroupRequest(
                 1L, "Payer Name", "123456789", "11999999999", BigDecimal.valueOf(100.0), 2,
-                null, null, yesterday, "Obs", false
+                null, null, pastDueDate, "Obs", false
         );
 
-        // First installment is yesterday (OVERDUE), second is tomorrow (PENDING)
+        // First installment is in the past (OVERDUE), second is in the future (PENDING)
         // Note: buildPaymentList uses .plusMonths((i-1))
-        // So for i=1, dueDate = yesterday
-        // For i=2, dueDate = yesterday + 1 month (PENDING)
+        // So for i=1, dueDate = pastDueDate
+        // For i=2, dueDate = pastDueDate + 1 month (PENDING)
 
         List<Payment> payments = paymentGroupFactory.buildPaymentList(group, request);
 

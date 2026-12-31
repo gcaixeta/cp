@@ -252,6 +252,7 @@ stateDiagram-v2
 
 - Desfazer um pagamento recalcula o status pela data de vencimento: se ela já passou, a parcela volta como `OVERDUE`.
 - Editar datas de uma parcela também recalcula o status.
+- Se o vencimento cai em dia não útil, a parcela pode ser paga sem multa até o [próximo dia útil](#dias-úteis).
 - As datas seguem sempre o horário de São Paulo, qualquer que seja o fuso do servidor.
 - `CANCELED` existe no código, mas nenhum fluxo atual o atribui.
 
@@ -259,7 +260,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TB
-    c1(["02:00, horário de São Paulo"]) --> s1["Parcelas PENDING vencidas<br/>viram OVERDUE"]
+    c1(["02:00, horário de São Paulo"]) --> s1["Parcelas PENDING após o último<br/>dia para pagar viram OVERDUE"]
     c2(["02:30, horário de São Paulo"]) --> s2["Busca as parcelas OVERDUE"]
     btn(["Botão nas configurações<br/>POST /v1/jobs/recalculate-overdue-interest"]) --> s1
     btn -->|"em seguida"| s2
@@ -273,7 +274,16 @@ flowchart TB
 valor atualizado = original + (original × multa) + (original × juros mensal ÷ 30 × dias de atraso)
 ```
 
-Os juros são simples. Exemplo: R$ 1.000,00 com multa de 2%, juros de 1% ao mês e 15 dias de atraso resulta em 1.000 + 20 + 5 = **R$ 1.025,00**.
+Os juros são simples, e os dias de atraso contam a partir do último dia para pagar (veja [Dias úteis](#dias-úteis)). Exemplo: R$ 1.000,00 com multa de 2%, juros de 1% ao mês e 15 dias de atraso resulta em 1.000 + 20 + 5 = **R$ 1.025,00**.
+
+### Dias úteis
+
+Quando o vencimento cai em fim de semana ou feriado, a parcela pode ser paga até o próximo dia útil sem multa nem juros. O vencimento do contrato não muda: a API devolve os dois, em `dueDate` e `effectiveDueDate`. Status, multa, juros, relatório e estatísticas do WhatsApp usam o segundo.
+
+- Exemplo: vencimento no sábado. Pagamento na segunda é `PAID`; na quarta, são 2 dias de atraso.
+- `BusinessCalendar` contém os feriados nacionais e os municipais de Patrocínio (MG): 7 de abril, Corpus Christi, 15 de agosto e 8 de setembro. Pontos facultativos, como o Carnaval, contam como dia útil.
+- O job diário devolve para `PENDING` a parcela marcada como `OVERDUE` que ainda está no prazo.
+- Parcelas já pagas não são alteradas. O relatório usa o valor gravado nelas. Editar uma delas recalcula o status e o valor pela regra atual.
 
 ### Geração de boletos
 

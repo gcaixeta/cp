@@ -17,6 +17,7 @@ public record PaymentResponse(
         BigDecimal originalValue,
         BigDecimal overdueValue,
         LocalDate dueDate,
+        LocalDate effectiveDueDate,
         LocalDate paymentDate,
         PaymentStatus paymentStatus,
         String observation

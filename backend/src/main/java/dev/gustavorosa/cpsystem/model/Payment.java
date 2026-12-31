@@ -1,11 +1,13 @@
 package dev.gustavorosa.cpsystem.model;
 
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
+import dev.gustavorosa.cpsystem.utils.BusinessCalendar;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 @Data
 @Builder
@@ -61,6 +63,20 @@ public class Payment {
     @Column(length = 400)
     private String observation;
 
+    /** Last day to pay without late fee: the due date, or the next business day when it is not one. */
+    public LocalDate getEffectiveDueDate() {
+        return dueDate == null ? null : BusinessCalendar.nextBusinessDayOrSame(dueDate);
+    }
+
+    /** Days late on the given date, counted from the effective due date; zero or negative when not late. */
+    public long daysLateOn(LocalDate date) {
+        return ChronoUnit.DAYS.between(getEffectiveDueDate(), date);
+    }
+
+    public boolean isLateOn(LocalDate date) {
+        return daysLateOn(date) > 0;
+    }
+
     public PaymentResponse toResponse() {
         return new PaymentResponse(
                 this.getId(),
@@ -74,6 +90,7 @@ public class Payment {
                 this.getOriginalValue(),
                 this.getOverdueValue(),
                 this.getDueDate(),
+                this.getEffectiveDueDate(),
                 this.getPaymentDate(),
                 this.getPaymentStatus(),
                 this.getObservation()

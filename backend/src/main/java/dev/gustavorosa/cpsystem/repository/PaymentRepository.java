@@ -7,23 +7,15 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.transaction.annotation.Transactional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
     
-    @Modifying
-    @Transactional
-    @Query(
-            """
-            UPDATE Payment p
-            SET p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE
-            WHERE p.dueDate < CURRENT_DATE
-            AND p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.PENDING
-            """
-    )
-    int updatePaymentStatus();
+    /** Unpaid payments whose contractual due date has passed; whether they are late depends on business days. */
+    @Query("SELECT p FROM Payment p WHERE p.dueDate < :today " +
+           "AND p.paymentStatus IN (dev.gustavorosa.cpsystem.model.PaymentStatus.PENDING, " +
+           "dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE)")
+    List<Payment> findUnpaidDueBefore(@org.springframework.data.repository.query.Param("today") LocalDate today);
 
     @Query("SELECT p FROM Payment p JOIN FETCH p.paymentGroup WHERE p.paymentStatus = dev.gustavorosa.cpsystem.model.PaymentStatus.OVERDUE")
     List<Payment> findAllOverdueWithGroup();
