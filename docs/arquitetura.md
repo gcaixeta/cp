@@ -6,7 +6,7 @@ Os diagramas usam [Mermaid](https://mermaid.js.org/), que o GitHub renderiza dir
 - [Do commit à produção](#do-commit-à-produção)
 - [Backend por dentro](#backend-por-dentro)
 - [Modelo de dados](#modelo-de-dados)
-- [Fluxos](#fluxos): [autenticação](#autenticação), [status da parcela](#status-da-parcela), [atualização de atrasos](#atualização-diária-de-atrasos), [boletos](#geração-de-boletos), [WhatsApp](#monitoramento-do-whatsapp), [relatório](#relatório-mensal)
+- [Fluxos](#fluxos): [autenticação](#autenticação), [área do cliente](#área-do-cliente), [status da parcela](#status-da-parcela), [atualização de atrasos](#atualização-diária-de-atrasos), [boletos](#geração-de-boletos), [WhatsApp](#monitoramento-do-whatsapp), [relatório](#relatório-mensal)
 
 ## Visão geral
 
@@ -143,6 +143,7 @@ No frontend, `lib/api.ts` concentra as chamadas à API, `lib/auth.ts` cuida do t
 erDiagram
     clients ||--o{ payment_groups : "tem contratos"
     clients ||--o{ payments : "recebe"
+    clients ||--o{ client_accesses : "é consultado por"
     payment_groups ||--o{ payments : "divide em parcelas"
     payments ||--o| boletos : "pode ter"
     payment_groups ||--o{ renegotiations : "tem acordos"
@@ -158,6 +159,16 @@ erDiagram
         varchar bank "define o banco do boleto"
         decimal late_fee_rate
         decimal monthly_interest_rate
+    }
+    client_accesses {
+        bigint id PK
+        bigint client_id FK
+        varchar name
+        varchar email UK
+        varchar password_hash
+        varchar invite_token_hash UK
+        boolean blocked
+        int session_version
     }
     payment_groups {
         bigint id PK
@@ -215,7 +226,7 @@ erDiagram
 
 ### Autenticação
 
-Há um único usuário, definido por `AUTH_USER_EMAIL` e `AUTH_USER_PASSWORD`.
+A CP tem um único usuário, definido por `AUTH_USER_EMAIL` e `AUTH_USER_PASSWORD`. Os clientes têm acessos próprios, descritos em [Área do cliente](#área-do-cliente).
 
 ```mermaid
 sequenceDiagram
@@ -245,6 +256,30 @@ sequenceDiagram
 O `AuthGuard` faz a mesma renovação ao abrir uma página ou voltar para a aba. Um token expirado pode ser renovado por até 30 dias (`JWT_REFRESH_WINDOW_MS`); depois disso, é preciso entrar de novo. Para encerrar todas as sessões, troque o `JWT_SECRET`.
 
 São públicos apenas `/v1/auth/**`, `/actuator/health` e `/v1/whatsapp/webhook`. Este último exige o header `X-Webhook-Token`.
+
+### Área do cliente
+
+```mermaid
+sequenceDiagram
+    actor CP
+    participant B as Backend
+    actor P as Pessoa do cliente
+
+    CP->>B: Cria o acesso
+    B-->>CP: Convite, válido por 7 dias
+    CP->>P: Envia o link pelo WhatsApp
+    P->>B: Token do convite, e-mail e senha
+    B-->>P: JWT do acesso
+    P->>B: GET /v1/portal/...
+    B->>B: Confere se o acesso não foi bloqueado
+    B-->>P: Dados só daquele cliente
+```
+
+- A sessão do cliente só abre `/v1/portal/**`. Todo endpoint novo nasce fechado para ela (`SecurityConfig`).
+- O cliente é descoberto pela sessão. Nenhum endpoint de `/v1/portal` aceita o id do cliente.
+- O acesso é conferido no banco a cada requisição. Bloquear ou trocar a senha aumenta `session_version` e encerra as sessões abertas.
+- O banco guarda só o hash do convite e da senha.
+- Se um telefone tem contratos com dois clientes, os contatos dele não aparecem para nenhum dos dois, porque não há como saber de qual dívida tratam.
 
 ### Status da parcela
 

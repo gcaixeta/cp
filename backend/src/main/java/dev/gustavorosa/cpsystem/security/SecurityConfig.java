@@ -39,12 +39,16 @@ public class SecurityConfig {
             // 401 (not the default 403) so the frontend knows it must refresh the token
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+                // Answers directly: the default goes through /error, which would turn the 403 into a 401
+                .accessDeniedHandler((request, response, denied) -> response.setStatus(HttpStatus.FORBIDDEN.value()))
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/v1/auth/**").permitAll()
                 .requestMatchers("/actuator/health").permitAll()
                 .requestMatchers("/v1/whatsapp/webhook").permitAll() // protected by X-Webhook-Token header
-                .anyRequest().authenticated()
+                .requestMatchers("/v1/portal/**").hasRole("CLIENT")
+                // Everything else belongs to the CP: a new endpoint is closed to clients by default
+                .anyRequest().hasRole("ADMIN")
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 

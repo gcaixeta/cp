@@ -2,7 +2,7 @@
 
 Em produção, o Nginx publica a API em `/api` e remove esse prefixo: `https://dominio/api/v1/client` chega ao backend como `/v1/client`. Em desenvolvimento, acesse direto `http://localhost:8080/v1/client`.
 
-Todos os endpoints exigem `Authorization: Bearer <token>`, exceto os marcados como públicos.
+Todos os endpoints exigem `Authorization: Bearer <token>`, exceto os marcados como públicos. Há dois tipos de sessão: a da CP, que acessa tudo menos `/v1/portal`, e a do cliente, que só acessa `/v1/portal`.
 
 ## Autenticação
 
@@ -31,6 +31,34 @@ curl -X POST http://localhost:8080/v1/auth/login \
 | `GET` | `/v1/clients/{id}/whatsapp-messages` | Histórico paginado. Filtros: `from`, `to`, `paymentGroupId`, `direction`, `page`, `size` (máximo 500) |
 
 As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; sem elas, vale o mês atual.
+
+## Acesso dos clientes
+
+Usados pela CP, na ficha do cliente.
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `GET` | `/v1/client/{id}/access` | Quem tem acesso, com situação (`INVITED`, `ACTIVE`, `BLOCKED`) e última entrada |
+| `POST` | `/v1/client/{id}/access` | Cria um acesso para `name` e devolve o `inviteToken`, que só aparece nessa resposta |
+| `POST` | `/v1/client/{id}/access/{accessId}/invite` | Novo link, para convite vencido ou senha esquecida. O anterior deixa de valer |
+| `POST` | `/v1/client/{id}/access/{accessId}/block` | Bloqueia na hora: encerra as sessões e anula o link pendente |
+| `POST` | `/v1/client/{id}/access/{accessId}/unblock` | Desbloqueia. A pessoa entra de novo com a mesma senha |
+| `GET` | `/v1/client/{id}/portal-preview/...` | O que o cliente vê. Mesmas consultas e respostas de `/v1/portal/...` |
+
+## Área do cliente
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `POST` | `/v1/auth/client/invite` | Público. Recebe `token` e devolve o nome do cliente e da pessoa. `email` vem preenchido se ela já tem acesso |
+| `POST` | `/v1/auth/client/invite/accept` | Público. Recebe `token`, `password` e, no primeiro acesso, `email`. Devolve o JWT |
+| `POST` | `/v1/auth/client/login` | Público. Recebe `email` e `password`, devolve o JWT. Cinco erros seguidos bloqueiam a entrada por 15 minutos |
+| `POST` | `/v1/auth/client/refresh` | Público. Troca um token de cliente já expirado, se o acesso continuar liberado |
+| `GET` | `/v1/portal/summary` | Totais do mês: `received`, `receivable`, `overdue` e `nextMonth` |
+| `GET` | `/v1/portal/payments` | Parcelas do mês, primeiro as atrasadas e em aberto. `basis=DUE` (padrão) usa o vencimento, `basis=PAID` a data do pagamento |
+| `GET` | `/v1/portal/contracts/{contractId}` | Todas as parcelas de um contrato |
+| `GET` | `/v1/portal/contacts` | Contatos de WhatsApp, 50 por página. Filtros: `month`, `contractId`, `page`. Sem `month`, traz todo o histórico |
+
+`month` segue `AAAA-MM`; em `summary` e `payments`, sem ele, vale o mês atual. O cliente vem sempre da sessão, nunca da requisição. As respostas não trazem observações, motivos, telefone nem documento do pagador.
 
 ## Contratos
 
@@ -83,8 +111,10 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 | Código | Situação |
 |---|---|
 | `400` | Cliente inexistente, lista de clientes vazia, dados inválidos no contrato ou parâmetros inválidos em relatórios e WhatsApp |
-| `401` | Login incorreto, JWT ausente, inválido ou expirado, ou token do webhook inválido |
-| `404` | Parcela inexistente |
-| `409` | A parcela já tem boleto |
+| `401` | Login incorreto, JWT ausente, inválido ou expirado, acesso de cliente bloqueado, ou token do webhook inválido |
+| `403` | Sessão de cliente fora de `/v1/portal`, ou sessão da CP dentro dela |
+| `404` | Parcela ou acesso inexistente, ou contrato que não é do cliente |
+| `409` | A parcela já tem boleto, ou o e-mail já é usado em outro acesso |
+| `410` | Convite vencido ou já usado |
 | `502` | O banco não confirmou o cancelamento de um boleto; nada foi excluído |
 | `500` | Falha ao gerar boleto, boleto inexistente ou erro inesperado |

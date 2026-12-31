@@ -57,4 +57,21 @@ public interface WhatsappMessageRepository extends JpaRepository<WhatsappMessage
                                            @Param("groupId") Long groupId,
                                            @Param("direction") MessageDirection direction,
                                            Pageable pageable);
+
+    /**
+     * Contacts a client may see, newest first. A message is linked to a single contract, chosen by phone, so when the
+     * same phone also owes another client there is no telling which debt it was about: those are left out.
+     */
+    @Query(value = "SELECT m FROM WhatsappMessage m JOIN FETCH m.paymentGroup g " +
+           "WHERE g.client.id = :clientId AND m.sentAt >= :from AND m.sentAt < :to " +
+           "AND (:groupId IS NULL OR g.id = :groupId) " +
+           "AND NOT EXISTS (SELECT 1 FROM PaymentGroup other WHERE other.payerPhoneE164 = m.phone AND other.client.id <> :clientId) " +
+           "ORDER BY m.sentAt DESC, m.id DESC",
+           countQuery = "SELECT COUNT(m) FROM WhatsappMessage m JOIN m.paymentGroup g " +
+           "WHERE g.client.id = :clientId AND m.sentAt >= :from AND m.sentAt < :to " +
+           "AND (:groupId IS NULL OR g.id = :groupId) " +
+           "AND NOT EXISTS (SELECT 1 FROM PaymentGroup other WHERE other.payerPhoneE164 = m.phone AND other.client.id <> :clientId)")
+    Page<WhatsappMessage> findPortalPage(@Param("clientId") Long clientId,
+                                         @Param("from") Instant from, @Param("to") Instant to,
+                                         @Param("groupId") Long groupId, Pageable pageable);
 }
