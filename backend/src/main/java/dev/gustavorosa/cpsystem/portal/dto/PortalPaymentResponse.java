@@ -28,23 +28,19 @@ public record PortalPaymentResponse(
         LocalDate paymentDate,
         LocalDate expectedPaymentDate,
         LocalDate closedAt,
-        /** The installment this one replaced in an agreement. */
-        Origin renegotiatedFrom
+        /** Date of the agreement that created this installment. */
+        LocalDate agreementDate
 ) {
-    public record Origin(Long id, LocalDate dueDate, BigDecimal originalValue) {
-    }
-
     public static PortalPaymentResponse from(Payment p, LocalDate today) {
         boolean late = p.isOpen() && p.isLateOn(today);
         // The stored status only changes in the nightly job
         PaymentStatus status = !p.isOpen() ? p.getPaymentStatus() : late ? PaymentStatus.OVERDUE : PaymentStatus.PENDING;
-        Payment origin = p.getRenegotiatedFrom();
         return new PortalPaymentResponse(
                 p.getId(), p.getPaymentGroup().getId(), p.getPaymentGroup().getGroupName(), p.getPayerName(),
                 p.getInstallmentNumber(), p.getTotalInstallments(), p.getDueDate(), p.getEffectiveDueDate(),
                 status, late ? p.daysLateOn(today) : 0, p.getOriginalValue(), currentValue(p, today),
                 p.getPaymentDate(), p.isOpen() ? p.getExpectedPaymentDate() : null, p.getClosedAt(),
-                origin == null ? null : new Origin(origin.getId(), origin.getDueDate(), origin.getOriginalValue()));
+                p.getCreatedByRenegotiation() == null ? null : p.getCreatedByRenegotiation().getAgreementDate());
     }
 
     public static BigDecimal currentValue(Payment p, LocalDate today) {
