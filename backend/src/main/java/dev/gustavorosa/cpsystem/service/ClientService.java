@@ -2,12 +2,14 @@ package dev.gustavorosa.cpsystem.service;
 
 import dev.gustavorosa.cpsystem.api.request.CreateClientRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdateClientRequest;
+import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
 import dev.gustavorosa.cpsystem.exception.NoClientFoundException;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.repository.ClientRepository;
 import dev.gustavorosa.cpsystem.utils.NameUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -16,6 +18,9 @@ public class ClientService {
 
     @Autowired
     private ClientRepository clientRepository;
+
+    @Autowired
+    private BoletoService boletoService;
 
     public Long createClient(CreateClientRequest clientRequest) {
         Client savedClient = clientRepository.save(clientRequest.toModel());
@@ -63,8 +68,14 @@ public class ClientService {
         return clientRepository.save(client);
     }
 
+    /**
+     * The database removes contracts, payments and boletos in cascade, so the boletos are cancelled at the bank first.
+     * Must be transactional: it keeps the boletos loaded by the cancellation out of the session that deletes the client.
+     */
+    @Transactional
     public void deleteClient(Long id) {
         Client client = findClientById(id);
+        boletoService.cancelBoletosOfClient(id);
         clientRepository.delete(client);
     }
 }

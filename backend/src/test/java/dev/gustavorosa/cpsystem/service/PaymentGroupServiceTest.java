@@ -1,5 +1,7 @@
 package dev.gustavorosa.cpsystem.service;
 
+import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
 import dev.gustavorosa.cpsystem.model.Client;
@@ -249,5 +251,33 @@ class PaymentGroupServiceTest {
                 .build();
 
         return List.of(paid, overdue, pending);
+    }
+
+    @Test
+    void deletePaymentGroup_shouldDeleteNothing_whenBoletoCannotBeCancelled() {
+        when(paymentGroupRepository.findById(1L)).thenReturn(Optional.of(createMockGroup(1L, "Grupo")));
+        doThrow(new BoletoCancellationException("banco")).when(boletoService).cancelBoletosOfPaymentGroup(1L);
+
+        assertThrows(BoletoCancellationException.class, () -> paymentGroupService.deletePaymentGroup(1L));
+
+        verify(paymentRepository, never()).deleteAll(any());
+        verify(paymentGroupRepository, never()).delete(any());
+    }
+
+    @Test
+    void updatePaymentGroup_shouldUpdatePayerInGroupAndInstallments() {
+        PaymentGroup group = createMockGroup(1L, "Grupo");
+        group.setObservation("mantida");
+        List<Payment> payments = createMockPayments(group);
+        when(paymentGroupRepository.findById(1L)).thenReturn(Optional.of(group));
+        when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
+
+        PaymentGroupResponse response = paymentGroupService.updatePaymentGroup(1L,
+                new UpdatePaymentGroupRequest("Novo Nome", "11987654321", null));
+
+        assertEquals("Novo Nome", response.payerName());
+        assertEquals("11987654321", response.payerPhone());
+        assertEquals("mantida", response.observation());
+        assertTrue(payments.stream().allMatch(p -> p.getPayerName().equals("Novo Nome")));
     }
 }

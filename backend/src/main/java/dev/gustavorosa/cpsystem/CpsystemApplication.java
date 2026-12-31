@@ -7,11 +7,17 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.util.TimeZone;
+
 @SpringBootApplication
 @EnableScheduling
 public class CpsystemApplication {
 
+	/** "Today" (due dates, payment dates, late fees) is always the Brazilian day, whatever the server's timezone. */
+	static final String TIME_ZONE = "America/Sao_Paulo";
+
 	public static void main(String[] args) {
+		TimeZone.setDefault(TimeZone.getTimeZone(TIME_ZONE));
 		SpringApplication.run(CpsystemApplication.class, args);
 	}
 

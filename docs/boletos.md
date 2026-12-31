@@ -67,6 +67,8 @@ As variáveis de banco também são necessárias: veja [desenvolvimento.md](dese
 | Faltam dados do pagador | O contrato é criado, sem registro de boleto; o motivo fica no log |
 | Boleto emitido, mas a consulta do código de barras falha | Fica `GENERATED` sem código de barras. Não é `ERROR` para evitar uma segunda cobrança |
 
+Ao excluir um contrato ou cliente, os boletos em aberto são cancelados antes no banco. Se o banco não confirmar, a exclusão é interrompida; os que já foram cancelados ficam como `CANCELLED` e não são enviados de novo na próxima tentativa.
+
 O `bank_boleto_id` guarda o `codigoSolicitacao` do Inter, usado para localizar a cobrança no banco.
 
 Para tentar de novo um boleto com `ERROR`:

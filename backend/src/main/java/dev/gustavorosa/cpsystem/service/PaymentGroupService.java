@@ -1,6 +1,7 @@
 package dev.gustavorosa.cpsystem.service;
 
 import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
+import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
@@ -83,10 +84,35 @@ public class PaymentGroupService {
         );
     }
 
+    /** Corrects the payer's data; the new phone is used from now on to match WhatsApp contacts. */
+    @Transactional
+    public PaymentGroupResponse updatePaymentGroup(Long id, UpdatePaymentGroupRequest request) {
+        PaymentGroup group = paymentGroupRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Payment group with id " + id + " not found"));
+
+        if (request.payerPhone() != null) {
+            group.setPayerPhone(request.payerPhone().isBlank() ? null : request.payerPhone());
+        }
+        if (request.observation() != null) {
+            group.setObservation(request.observation().isBlank() ? null : request.observation());
+        }
+        paymentGroupRepository.save(group);
+
+        if (request.payerName() != null) {
+            List<Payment> payments = paymentRepository.findByPaymentGroupId(id);
+            payments.forEach(p -> p.setPayerName(request.payerName().trim()));
+            paymentRepository.saveAll(payments);
+        }
+        return toResponse(group);
+    }
+
+    /** Boletos are cancelled at the bank first: if it refuses, nothing is deleted. */
     @Transactional
     public void deletePaymentGroup(Long id) {
         PaymentGroup group = paymentGroupRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Payment group with id " + id + " not found"));
+
+        boletoService.cancelBoletosOfPaymentGroup(id);
 
         List<Payment> payments = paymentRepository.findByPaymentGroupId(id);
         paymentRepository.deleteAll(payments);

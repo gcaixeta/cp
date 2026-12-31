@@ -16,6 +16,8 @@ spring:
 jwt:
   secret: ${JWT_SECRET:default_secret_key_change_in_production_minimum_32_characters}
   expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  # Prazo para renovar um token depois de expirado (30 dias)
+  refresh-window-ms: ${JWT_REFRESH_WINDOW_MS:2592000000}
 
 # Authentication Configuration
 auth:

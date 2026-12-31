@@ -32,7 +32,8 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Plus, ClipboardList, Trash2 } from "lucide-react"
-import { fetchClients, fetchPaymentGroups, deletePaymentGroup, type Client, type PaymentGroupListItem } from "@/lib/api"
+import { PaymentGroupEditDialog } from "@/components/payment-group-edit-dialog"
+import { fetchClients, fetchPaymentGroups, deletePaymentGroup, getDeleteErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
 import { formatDisplayCurrency } from "@/lib/format"
 
 export default function PaymentGroupsPage() {
@@ -68,7 +69,7 @@ export default function PaymentGroupsPage() {
       await loadGroups()
     } catch (error) {
       console.error("Failed to delete payment group:", error)
-      alert("Erro ao excluir grupo de pagamento. Por favor, tente novamente.")
+      alert(getDeleteErrorMessage(error, "Erro ao excluir grupo de pagamento. Por favor, tente novamente."))
     }
   }
 
@@ -120,17 +121,17 @@ export default function PaymentGroupsPage() {
             </div>
 
             <div className="rounded-md border overflow-x-auto">
-              <Table className="table-fixed w-full min-w-[1300px]">
+              <Table className="table-fixed w-full min-w-[1200px]">
                 <colgroup>
                   <col className="w-[16%]" />
-                  <col className="w-[16%]" />
+                  <col className="w-[13%]" />
                   <col className="w-[12%]" />
                   <col className="w-[8%]" />
                   <col className="w-[12%]" />
                   <col className="w-[12%]" />
                   <col className="w-[12%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[4%]" />
+                  <col className="w-[7%]" />
                 </colgroup>
                 <TableHeader>
                   <TableRow>
@@ -185,6 +186,7 @@ export default function PaymentGroupsPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end">
+                            <PaymentGroupEditDialog group={group} onSuccess={loadGroups} />
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive hover:text-destructive">
@@ -196,7 +198,7 @@ export default function PaymentGroupsPage() {
                                   <AlertDialogTitle>Excluir grupo de pagamento</AlertDialogTitle>
                                   <AlertDialogDescription>
                                     Tem certeza que deseja excluir o grupo &quot;{group.groupName || `Grupo #${group.id}`}&quot;?
-                                    Todos os pagamentos e boletos associados serão excluídos permanentemente.
+                                    Os boletos em aberto serão cancelados no banco, e todos os pagamentos associados serão excluídos permanentemente.
                                     Esta ação não pode ser desfeita.
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>

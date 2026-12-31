@@ -32,8 +32,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByPaymentGroupId(Long paymentGroupId);
 
+    /** The PAID filter means "received", so it also brings the payments received late. */
     @Query(value = "SELECT * FROM payments p WHERE (CAST(:clientId AS TEXT) IS NULL OR p.client_id = :clientId) " +
-           "AND (CAST(:status AS TEXT) IS NULL OR p.payment_status = :status) " +
+           "AND (CAST(:status AS TEXT) IS NULL OR p.payment_status = :status " +
+           "OR (CAST(:status AS TEXT) = 'PAID' AND p.payment_status = 'PAID_LATE')) " +
            "AND (p.due_date BETWEEN :startDate AND :endDate)", nativeQuery = true)
     List<Payment> findFilteredPayments(
             @org.springframework.data.repository.query.Param("clientId") Long clientId,

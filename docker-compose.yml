@@ -44,6 +44,7 @@ services:
       # JWT variables
       JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
+      JWT_REFRESH_WINDOW_MS: ${JWT_REFRESH_WINDOW_MS:-2592000000}
       # Boletos (Banco Inter)
       # Sem valor de propósito: só é repassada se definida no .env. Um default aqui
       # sobrescreveria o bank.mock.enabled definido em cada perfil Spring.

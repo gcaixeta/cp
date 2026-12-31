@@ -56,7 +56,7 @@ const formSchema = z.object({
   lateFeeRate: z.string().optional(),
   monthlyInterestRate: z.string().optional(),
   firstInstallmentDueDate: z.date(),
-  observation: z.string().optional(),
+  observation: z.string().max(400, "Observação deve ter no máximo 400 caracteres").optional(),
   generateBoletos: z.boolean().optional(),
 })
 

@@ -1,5 +1,7 @@
 package dev.gustavorosa.cpsystem.service;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentRequest;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
@@ -246,5 +248,18 @@ class PaymentServiceTest {
                 .paymentStatus(PaymentStatus.PENDING)
                 .build();
     }
-}
 
+    @Test
+    void findGroupedPayments_shouldNotAddOverdue_whenFilteringByAnotherStatus() {
+        paymentService.findGroupedPayments(null, PaymentStatus.PAID, 1, 2026);
+
+        verify(paymentRepository, never()).findOverduePayments(any());
+    }
+
+    @Test
+    void findGroupedPayments_shouldAddOverdueOfAnyMonth_whenThereIsNoStatusFilter() {
+        paymentService.findGroupedPayments(null, null, 1, 2026);
+
+        verify(paymentRepository).findOverduePayments(null);
+    }
+}
