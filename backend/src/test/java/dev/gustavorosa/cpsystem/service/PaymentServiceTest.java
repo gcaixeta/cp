@@ -5,6 +5,7 @@ import static org.mockito.Mockito.never;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentRequest;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
+import dev.gustavorosa.cpsystem.exception.PaymentOperationException;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
@@ -18,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,7 +39,7 @@ class PaymentServiceTest {
     void updatePayment_shouldSetStatusToPaid_whenPaymentDateIsProvided() {
         Payment existingPayment = createMockPayment();
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, LocalDate.now(), "Paid now"
+                null, null, LocalDate.now(), "Paid now", null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(existingPayment));
@@ -53,7 +55,7 @@ class PaymentServiceTest {
     void updatePayment_shouldSetStatusToOverdue_whenPaymentDateIsNullAndDueDatePassed() {
         Payment existingPayment = createMockPayment();
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, LocalDate.now().minusDays(5), null, "Overdue logic"
+                null, LocalDate.now().minusDays(15), null, "Overdue logic", null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(existingPayment));
@@ -68,7 +70,7 @@ class PaymentServiceTest {
     void updatePayment_shouldSetStatusToPending_whenPaymentDateIsNullAndDueDateIsFuture() {
         Payment existingPayment = createMockPayment();
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, LocalDate.now().plusDays(5), null, "Pending logic"
+                null, LocalDate.now().plusDays(5), null, "Pending logic", null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(existingPayment));
@@ -84,7 +86,7 @@ class PaymentServiceTest {
         when(paymentRepository.findById(1L)).thenReturn(Optional.empty());
 
         assertThrows(PaymentNotFoundException.class, () ->
-                paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, null, null)));
+                paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, null, null, null, null)));
     }
 
     // ==========================================
@@ -93,12 +95,12 @@ class PaymentServiceTest {
 
     @Test
     void updatePayment_shouldRecalculateOverdueValue_whenPaymentDateIsAfterDueDate() {
-        // Pagamento vencido há 30 dias, pagando hoje
+        // Terça-feira, 30 dias antes do pagamento
         Payment payment = createMockPaymentWithRates();
-        payment.setDueDate(LocalDate.now().minusDays(30));
+        payment.setDueDate(LocalDate.of(2026, 3, 10));
 
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, LocalDate.now(), null
+                null, null, LocalDate.of(2026, 4, 9), null, null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
@@ -120,7 +122,7 @@ class PaymentServiceTest {
         payment.setOverdueValue(new BigDecimal("1120.00")); // valor antigo erroneamente definido
 
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, LocalDate.now(), null
+                null, null, LocalDate.now(), null, null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
@@ -134,14 +136,14 @@ class PaymentServiceTest {
 
     @Test
     void updatePayment_shouldRecalculateOverdueValue_whenPaymentDateIsChanged() {
-        // Pagamento vencido há 60 dias, mudando data de pagamento para 15 dias depois do vencimento
+        // Mudando data de pagamento para 15 dias depois do vencimento
         Payment payment = createMockPaymentWithRates();
-        LocalDate dueDate = LocalDate.now().minusDays(60);
+        LocalDate dueDate = LocalDate.of(2026, 3, 10);
         payment.setDueDate(dueDate);
         LocalDate newPaymentDate = dueDate.plusDays(15);
 
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, newPaymentDate, null
+                null, null, newPaymentDate, null, null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
@@ -162,7 +164,7 @@ class PaymentServiceTest {
         payment.setDueDate(LocalDate.now().minusDays(10));
 
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, LocalDate.now(), null
+                null, null, LocalDate.now(), null, null, null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
@@ -204,6 +206,65 @@ class PaymentServiceTest {
 
         assertEquals(PaymentStatus.PAID, response.paymentStatus());
         assertNull(response.overdueValue());
+    }
+
+    @Test
+    void updatePayment_shouldNotChargeLateFee_whenPaidOnNextBusinessDay() {
+        // Vence no sábado 14/03/2026, pago na segunda 16/03
+        PaymentResponse response = payOn(LocalDate.of(2026, 3, 14), LocalDate.of(2026, 3, 16));
+
+        assertEquals(PaymentStatus.PAID, response.paymentStatus());
+        assertNull(response.overdueValue());
+        assertEquals(LocalDate.of(2026, 3, 14), response.dueDate());
+        assertEquals(LocalDate.of(2026, 3, 16), response.effectiveDueDate());
+    }
+
+    @Test
+    void updatePayment_shouldCountLateDaysFromNextBusinessDay() {
+        // Vence no sábado 14/03/2026, pago na quarta 18/03: 2 dias de atraso desde a segunda
+        PaymentResponse response = payOn(LocalDate.of(2026, 3, 14), LocalDate.of(2026, 3, 18));
+
+        // original=1000, multa=2% (20), juros=10%/30*2dias=6.67
+        assertEquals(PaymentStatus.PAID_LATE, response.paymentStatus());
+        assertEquals(0, new BigDecimal("1026.67").compareTo(response.overdueValue()));
+    }
+
+    @Test
+    void changes_shouldBeRefused_whenPaymentIsClosed() {
+        for (PaymentStatus status : List.of(PaymentStatus.CANCELED, PaymentStatus.RENEGOTIATED)) {
+            Payment payment = createMockPayment();
+            payment.setPaymentStatus(status);
+            when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
+
+            assertThrows(PaymentOperationException.class, () -> paymentService.markAsPaid(1L));
+            assertThrows(PaymentOperationException.class, () -> paymentService.revertToPending(1L));
+            assertThrows(PaymentOperationException.class, () -> paymentService.updatePayment(1L,
+                    new UpdatePaymentRequest(null, null, null, "x", null, null)));
+            assertEquals(status, payment.getPaymentStatus());
+        }
+    }
+
+    @Test
+    void updatePayment_shouldSetKeepAndClearExpectedPaymentDate() {
+        Payment payment = createMockPayment();
+        LocalDate expected = LocalDate.now().plusDays(3);
+        when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArguments()[0]);
+
+        paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, null, null, expected, null));
+        paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, null, "x", null, null));
+        assertEquals(expected, payment.getExpectedPaymentDate());
+
+        paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, null, null, null, true));
+        assertNull(payment.getExpectedPaymentDate());
+    }
+
+    private PaymentResponse payOn(LocalDate dueDate, LocalDate paymentDate) {
+        Payment payment = createMockPaymentWithRates();
+        payment.setDueDate(dueDate);
+        when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArguments()[0]);
+        return paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, paymentDate, null, null, null));
     }
 
     private Payment createMockPayment() {

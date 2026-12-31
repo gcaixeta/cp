@@ -8,6 +8,7 @@ import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.repository.ClientRepository;
 import dev.gustavorosa.cpsystem.repository.PaymentGroupRepository;
+import dev.gustavorosa.cpsystem.utils.BusinessCalendar;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -67,7 +68,7 @@ public class PaymentGroupFactory {
     }
 
     private PaymentStatus calculatePaymentStatus(LocalDate dueDate, LocalDate today) {
-        if (dueDate.isBefore(today)) {
+        if (BusinessCalendar.nextBusinessDayOrSame(dueDate).isBefore(today)) {
             return PaymentStatus.OVERDUE;
         }
         return PaymentStatus.PENDING;

@@ -2,12 +2,14 @@ package dev.gustavorosa.cpsystem.scheduled;
 
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
+import dev.gustavorosa.cpsystem.model.PaymentStatus;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
 import dev.gustavorosa.cpsystem.service.OverdueCalculator;
 import lombok.extern.slf4j.Slf4j;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,9 +26,31 @@ public class UpdatePaymentStatusJob {
     @Scheduled(cron = "0 0 2 * * *", zone = "America/Sao_Paulo")
     public int updatePaymentStatus() {
         log.info("Starting update of payment status...");
-        int affectedRows = paymentRepository.updatePaymentStatus();
-        log.info("Update payment status job done. {} rows updated!", affectedRows);
-        return affectedRows;
+        LocalDate today = LocalDate.now();
+        List<Payment> changed = new ArrayList<>();
+        int markedOverdue = 0;
+
+        for (Payment payment : paymentRepository.findUnpaidDueBefore(today)) {
+            boolean late = payment.isLateOn(today);
+            if (late && payment.getPaymentStatus() == PaymentStatus.PENDING) {
+                payment.setPaymentStatus(PaymentStatus.OVERDUE);
+                markedOverdue++;
+                changed.add(payment);
+            } else if (!late && payment.getPaymentStatus() == PaymentStatus.OVERDUE) {
+                // Marked before the business day rule existed: it can still be paid without late fee
+                payment.setPaymentStatus(PaymentStatus.PENDING);
+                payment.setOverdueValue(null);
+                payment.setOverdueValueDate(null);
+                changed.add(payment);
+            }
+        }
+
+        if (!changed.isEmpty()) {
+            paymentRepository.saveAll(changed);
+        }
+        log.info("Update payment status job done. {} marked overdue, {} back to pending",
+                markedOverdue, changed.size() - markedOverdue);
+        return markedOverdue;
     }
 
 
@@ -39,7 +63,6 @@ public class UpdatePaymentStatusJob {
         log.info("Found {} overdue payments to process", overduePayments.size());
         
         LocalDate today = LocalDate.now();
-        long todayEpoch = today.toEpochDay();
 
         for (Payment payment : overduePayments) {
             try {
@@ -50,8 +73,7 @@ public class UpdatePaymentStatusJob {
                 }
 
                 BigDecimal originalValue = payment.getOriginalValue();
-                long dueDateEpoch = payment.getDueDate().toEpochDay();
-                long daysOverdue = todayEpoch - dueDateEpoch;
+                long daysOverdue = payment.daysLateOn(today);
 
                 if (daysOverdue <= 0) {
                     continue;

@@ -2,6 +2,7 @@ package dev.gustavorosa.cpsystem.service;
 
 import dev.gustavorosa.cpsystem.api.request.CreateClientRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdateClientRequest;
+import dev.gustavorosa.cpsystem.api.response.ContractExpirationResponse;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
 import dev.gustavorosa.cpsystem.exception.NoClientFoundException;
 import dev.gustavorosa.cpsystem.model.Client;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -65,7 +67,23 @@ public class ClientService {
             client.setMonthlyInterestRate(updateRequest.monthlyInterestRate());
         }
 
+        if (Boolean.TRUE.equals(updateRequest.clearContractEndDate())) {
+            client.setContractEndDate(null);
+        } else if (updateRequest.contractEndDate() != null) {
+            client.setContractEndDate(updateRequest.contractEndDate());
+        }
+
         return clientRepository.save(client);
+    }
+
+    /** From the notice date on, and until the end date is changed: an expired contract still needs an answer. */
+    public List<ContractExpirationResponse> findContractExpirations() {
+        LocalDate today = LocalDate.now();
+        return clientRepository.findByContractEndDateIsNotNullOrderByContractEndDate().stream()
+                .filter(c -> !c.getContractNoticeDate().isAfter(today))
+                .map(c -> new ContractExpirationResponse(c.getId(), c.getName(), c.getContractEndDate(),
+                        c.getContractNoticeDate(), c.getContractEndDate().isBefore(today)))
+                .toList();
     }
 
     /**

@@ -135,6 +135,11 @@ public class BoletoService {
     }
     
     @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BoletoCancellationException.class)
+    public void cancelBoletoOfPayment(Long paymentId) {
+        cancelAll(boletoRepository.findByPayment_IdAndStatus(paymentId, BoletoStatus.GENERATED));
+    }
+    
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BoletoCancellationException.class)
     public void cancelBoletosOfPaymentGroup(Long paymentGroupId) {
         cancelAll(boletoRepository.findByPayment_PaymentGroup_IdAndStatus(paymentGroupId, BoletoStatus.GENERATED));
     }

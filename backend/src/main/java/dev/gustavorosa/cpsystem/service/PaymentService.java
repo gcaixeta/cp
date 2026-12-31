@@ -4,6 +4,7 @@ import dev.gustavorosa.cpsystem.api.request.UpdatePaymentRequest;
 import dev.gustavorosa.cpsystem.api.response.GroupedPaymentResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
+import dev.gustavorosa.cpsystem.exception.PaymentOperationException;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
@@ -97,6 +98,8 @@ public class PaymentService {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException("Payment with id " + id + " not found"));
 
+        requireNotClosed(payment);
+
         if (request.originalValue() != null) {
             payment.setOriginalValue(request.originalValue());
         }
@@ -109,6 +112,11 @@ public class PaymentService {
         if (request.observation() != null) {
             payment.setObservation(request.observation());
         }
+        if (Boolean.TRUE.equals(request.clearExpectedPaymentDate())) {
+            payment.setExpectedPaymentDate(null);
+        } else if (request.expectedPaymentDate() != null) {
+            payment.setExpectedPaymentDate(request.expectedPaymentDate());
+        }
 
         updateStatus(payment);
         recalculateOverdueValue(payment);
@@ -120,10 +128,11 @@ public class PaymentService {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException("Payment with id " + id + " not found"));
 
+        requireNotClosed(payment);
         payment.setPaymentDate(LocalDate.now());
 
         // Check if payment is late
-        if (payment.getDueDate().isBefore(LocalDate.now())) {
+        if (payment.isLateOn(LocalDate.now())) {
             payment.setPaymentStatus(PaymentStatus.PAID_LATE);
         } else {
             payment.setPaymentStatus(PaymentStatus.PAID);
@@ -138,12 +147,20 @@ public class PaymentService {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException("Payment with id " + id + " not found"));
 
+        requireNotClosed(payment);
         payment.setPaymentDate(null);
 
         updateStatus(payment);
         recalculateOverdueValue(payment);
 
         return paymentRepository.save(payment).toResponse();
+    }
+
+    /** Otherwise recalculating the status would silently bring the payment back to collection. */
+    private void requireNotClosed(Payment payment) {
+        if (payment.isClosed()) {
+            throw new PaymentOperationException("Esta parcela foi cancelada ou renegociada. Reabra-a antes de alterar.");
+        }
     }
 
     private void recalculateOverdueValue(Payment payment) {
@@ -153,7 +170,7 @@ public class PaymentService {
         }
 
         LocalDate referenceDate = payment.getPaymentDate() != null ? payment.getPaymentDate() : LocalDate.now();
-        long daysOverdue = referenceDate.toEpochDay() - payment.getDueDate().toEpochDay();
+        long daysOverdue = payment.daysLateOn(referenceDate);
 
         if (daysOverdue <= 0) {
             payment.setOverdueValue(null);
@@ -172,13 +189,13 @@ public class PaymentService {
     private void updateStatus(Payment payment) {
         if (payment.getPaymentDate() != null) {
             // Check if payment was made after due date
-            if (payment.getDueDate().isBefore(payment.getPaymentDate())) {
+            if (payment.isLateOn(payment.getPaymentDate())) {
                 payment.setPaymentStatus(PaymentStatus.PAID_LATE);
             } else {
             payment.setPaymentStatus(PaymentStatus.PAID);
             }
         } else {
-            if (payment.getDueDate().isBefore(LocalDate.now())) {
+            if (payment.isLateOn(LocalDate.now())) {
                 payment.setPaymentStatus(PaymentStatus.OVERDUE);
             } else {
                 payment.setPaymentStatus(PaymentStatus.PENDING);

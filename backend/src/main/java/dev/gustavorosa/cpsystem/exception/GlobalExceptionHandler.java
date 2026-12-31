@@ -5,6 +5,7 @@ import dev.gustavorosa.cpsystem.boleto.exception.BoletoAlreadyExistsException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoGenerationException;
 import dev.gustavorosa.cpsystem.exception.dto.ErrorResponse;
+import dev.gustavorosa.cpsystem.portal.service.ClientAccessException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +13,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.stream.Collectors;
 
@@ -39,6 +41,26 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
     }
 
+    @ExceptionHandler(PaymentOperationException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentOperationException(PaymentOperationException ex) {
+        log.warn("[ExceptionHandler] - Payment operation refused: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.CONFLICT.value(),
+                ex.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    @ExceptionHandler(ClientAccessException.class)
+    public ResponseEntity<ErrorResponse> handleClientAccessException(ClientAccessException ex) {
+        log.warn("[ExceptionHandler] - Client access refused: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse(
+                ex.getStatus().value(),
+                ex.getMessage()
+        );
+        return ResponseEntity.status(ex.getStatus()).body(error);
+    }
+
     @ExceptionHandler(BoletoGenerationException.class)
     public ResponseEntity<ErrorResponse> handleBoletoGenerationException(BoletoGenerationException ex) {
         log.error("[ExceptionHandler] - Boleto generation error: {}", ex.getMessage());
@@ -57,6 +79,15 @@ public class GlobalExceptionHandler {
                 ex.getMessage()
         );
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(error);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "Parâmetro inválido: " + ex.getName()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

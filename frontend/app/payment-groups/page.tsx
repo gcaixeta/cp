@@ -1,229 +1,180 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { useRouter } from "next/navigation"
-import { Card, CardContent } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Plus, ClipboardList, Trash2 } from "lucide-react"
+import { Suspense, useState } from "react"
+import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Ban, Pencil, Plus, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+import { ConfirmDialog } from "@/components/confirm-dialog"
+import { ClientFilter, SearchInput } from "@/components/filters"
+import { LoadError, Page, PageHeader } from "@/components/page"
 import { PaymentGroupEditDialog } from "@/components/payment-group-edit-dialog"
-import { fetchClients, fetchPaymentGroups, deletePaymentGroup, getDeleteErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
+import { StatusTag } from "@/components/payment-status"
+import { Button } from "@/components/ui/button"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { deletePaymentGroup, fetchClients, fetchPaymentGroups, type PaymentGroupListItem } from "@/lib/api"
+import { getContractStatus } from "@/lib/contracts"
 import { formatDisplayCurrency } from "@/lib/format"
+import { plural } from "@/lib/payments"
+import { useLoad } from "@/lib/use-load"
+import { normalizeText } from "@/lib/utils"
 
-export default function PaymentGroupsPage() {
-  const router = useRouter()
-  const [clients, setClients] = useState<Client[]>([])
-  const [groups, setGroups] = useState<PaymentGroupListItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [selectedClient, setSelectedClient] = useState<string>("all")
+export default function ContractsPage() {
+  // useSearchParams needs a boundary to be prerendered
+  return (
+    <Suspense>
+      <Contracts />
+    </Suspense>
+  )
+}
 
-  useEffect(() => {
-    fetchClients().then(setClients).catch(console.error)
-  }, [])
+function Contracts() {
+  const [client, setClient] = useState(useSearchParams().get("client") ?? "all")
+  const [search, setSearch] = useState("")
+  const { data: clients } = useLoad("clients", fetchClients)
+  const { data, failed, loading, reload } = useLoad("contracts", () => fetchPaymentGroups())
 
-  useEffect(() => {
-    loadGroups()
-  }, [selectedClient])
-
-  const loadGroups = async () => {
-    setLoading(true)
-    try {
-      const data = await fetchPaymentGroups({ clientId: selectedClient })
-      setGroups(data)
-    } catch (error) {
-      console.error("Failed to load payment groups:", error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDelete = async (id: number) => {
-    try {
-      await deletePaymentGroup(id)
-      await loadGroups()
-    } catch (error) {
-      console.error("Failed to delete payment group:", error)
-      alert(getDeleteErrorMessage(error, "Erro ao excluir grupo de pagamento. Por favor, tente novamente."))
-    }
-  }
-
-  const getProgressBadge = (paid: number, total: number) => {
-    const baseBadgeClass = "whitespace-nowrap px-2 py-0.5 text-xs font-semibold"
-    if (paid === total) {
-      return <Badge className={`${baseBadgeClass} bg-green-500 hover:bg-green-600`}>Concluído</Badge>
-    }
-    if (paid === 0) {
-      return <Badge variant="secondary" className={baseBadgeClass}>Novo</Badge>
-    }
-    return <Badge className={`${baseBadgeClass} bg-blue-500 hover:bg-blue-600`}>Em Andamento</Badge>
-  }
+  const term = normalizeText(search)
+  const contracts = (data ?? [])
+    .filter((c) => (client === "all" || String(c.clientId) === client) && normalizeText(c.payerName ?? "").includes(term))
+    // Late ones first, then the ones still open, then by name
+    .sort((a, b) =>
+      Number(b.overdueInstallments > 0) - Number(a.overdueInstallments > 0) ||
+      Number(b.openInstallments > 0) - Number(a.openInstallments > 0) ||
+      (a.payerName ?? "").localeCompare(b.payerName ?? "")
+    )
 
   return (
-    <main className="sm:ml-14 p-4">
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold text-gray-800">Grupos de Pagamento</h1>
-          <Button
-            onClick={() => router.push("/payment-groups/new")}
-            size="sm"
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Grupo
-          </Button>
+    <Page>
+      <PageHeader title="Contratos">
+        <Button asChild>
+          <Link href="/payment-groups/new"><Plus />Novo contrato</Link>
+        </Button>
+      </PageHeader>
+
+      <SearchInput label="Buscar pagador" value={search} onChange={setSearch} />
+      {clients && <ClientFilter clients={clients} value={client} onChange={setClient} allLabel="Todos os clientes" />}
+
+      {failed && <LoadError onRetry={reload}>Não foi possível carregar os contratos.</LoadError>}
+      {loading && <p className="text-muted-foreground">Carregando...</p>}
+      {data && contracts.length === 0 && (
+        <div className="rounded-3xl bg-card p-6">
+          <h2 className="text-xl font-bold">Nenhum contrato aqui</h2>
+          <p className="text-muted-foreground">Mude os filtros ou crie um contrato novo.</p>
         </div>
+      )}
 
-        <Card>
-          <CardContent>
-            <div className="flex flex-wrap gap-4 items-end mb-4 pt-4">
-              <div className="w-48">
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">Cliente</label>
-                <Select value={selectedClient} onValueChange={setSelectedClient}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Todos os Clientes" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos os Clientes</SelectItem>
-                    {clients.map((client) => (
-                      <SelectItem key={client.id} value={client.id.toString()}>
-                        {client.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+      {contracts.length > 0 && (
+        <>
+          <div className="hidden rounded-3xl bg-card px-5 py-2 lg:block">
+            <Table className="text-base">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Pagador</TableHead>
+                  <TableHead>Parcelas pagas</TableHead>
+                  <TableHead className="text-right">Mensal</TableHead>
+                  <TableHead className="text-right">Pago</TableHead>
+                  <TableHead className="text-right">Resta</TableHead>
+                  <TableHead>Situação</TableHead>
+                  <TableHead><span className="sr-only">Ações</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {contracts.map((c) => <ContractRow key={c.id} contract={c} onChange={reload} />)}
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="grid gap-3 lg:hidden">
+            {contracts.map((c) => <ContractCard key={c.id} contract={c} />)}
+          </ul>
+        </>
+      )}
+    </Page>
+  )
+}
 
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="table-fixed w-full min-w-[1200px]">
-                <colgroup>
-                  <col className="w-[16%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[7%]" />
-                </colgroup>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Pagador</TableHead>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>Grupo</TableHead>
-                    <TableHead className="text-center">Parcelas</TableHead>
-                    <TableHead className="text-right">Valor Mensal</TableHead>
-                    <TableHead className="text-right">Total Pago</TableHead>
-                    <TableHead className="text-right">Total Restante</TableHead>
-                    <TableHead className="text-center">Situação</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="h-24 text-center">
-                        Carregando...
-                      </TableCell>
-                    </TableRow>
-                  ) : groups.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="h-40">
-                        <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground">
-                          <ClipboardList className="h-12 w-12 opacity-50" />
-                          <div className="text-center">
-                            <p className="font-medium">Nenhum grupo de pagamento encontrado</p>
-                            <p className="text-sm">Crie um novo grupo de pagamentos para começar</p>
-                          </div>
-                          <Button className="gap-2" onClick={() => router.push("/payment-groups/new")}>
-                            <Plus className="h-4 w-4" />
-                            Novo Grupo
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    groups.map((group) => (
-                      <TableRow key={group.id} className="hover:bg-muted/50">
-                        <TableCell className="font-medium">{group.payerName || "---"}</TableCell>
-                        <TableCell>{group.clientName}</TableCell>
-                        <TableCell className="text-muted-foreground text-sm">{group.groupName || `#${group.id}`}</TableCell>
-                        <TableCell className="text-center">
-                          {group.paidInstallments} / {group.totalInstallments}
-                        </TableCell>
-                        <TableCell className="text-right">{formatDisplayCurrency(group.monthlyValue)}</TableCell>
-                        <TableCell className="text-right">{formatDisplayCurrency(group.totalPaid)}</TableCell>
-                        <TableCell className="text-right">{formatDisplayCurrency(group.totalRemaining)}</TableCell>
-                        <TableCell className="text-center">
-                          {getProgressBadge(group.paidInstallments, group.totalInstallments)}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center justify-end">
-                            <PaymentGroupEditDialog group={group} onSuccess={loadGroups} />
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive hover:text-destructive">
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Excluir grupo de pagamento</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    Tem certeza que deseja excluir o grupo &quot;{group.groupName || `Grupo #${group.id}`}&quot;?
-                                    Os boletos em aberto serão cancelados no banco, e todos os pagamentos associados serão excluídos permanentemente.
-                                    Esta ação não pode ser desfeita.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    onClick={() => handleDelete(group.id)}
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                  >
-                                    Excluir
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+const contractTitle = (c: PaymentGroupListItem) => c.payerName ?? `Contrato ${c.id}`
+
+function Progress({ contract }: { contract: PaymentGroupListItem }) {
+  const { paidInstallments: paid, totalInstallments: total } = contract
+  return (
+    <div>
+      <div aria-hidden className="mb-1 h-2 overflow-hidden rounded-full bg-secondary">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${total > 0 ? (paid / total) * 100 : 0}%` }} />
       </div>
-    </main>
+      <span className="text-[13px] text-muted-foreground">{paid} de {total}</span>
+    </div>
+  )
+}
+
+function ContractRow({ contract, onChange }: { contract: PaymentGroupListItem; onChange: () => void }) {
+  const router = useRouter()
+  const { label, tone } = getContractStatus(contract)
+  const title = contractTitle(contract)
+
+  return (
+    <TableRow>
+      <TableCell className="py-2.5 whitespace-normal">
+        <Link href={`/payment-groups/${contract.id}`} className="group block min-h-11">
+          <b className="block underline-offset-4 group-hover:underline">{title}</b>
+          <span className="block text-[13px] text-muted-foreground">{contract.clientName}</span>
+        </Link>
+      </TableCell>
+      <TableCell className="w-36"><Progress contract={contract} /></TableCell>
+      <TableCell className="text-right">{formatDisplayCurrency(contract.monthlyValue)}</TableCell>
+      <TableCell className="text-right">{formatDisplayCurrency(contract.totalPaid)}</TableCell>
+      <TableCell className="text-right font-bold">{formatDisplayCurrency(contract.totalRemaining)}</TableCell>
+      <TableCell><StatusTag tone={tone}>{label}</StatusTag></TableCell>
+      <TableCell>
+        <div className="flex justify-end">
+          <PaymentGroupEditDialog
+            group={contract}
+            onSuccess={onChange}
+            trigger={<Button variant="ghost" size="icon" title="Editar" aria-label={`Editar contrato de ${title}`}><Pencil /></Button>}
+          />
+          {contract.futureInstallments > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Cancelar contrato"
+              aria-label={`Cancelar contrato de ${title}`}
+              onClick={() => router.push(`/payment-groups/${contract.id}?cancel=1`)}
+            >
+              <Ban />
+            </Button>
+          )}
+          <ConfirmDialog
+            trigger={<Button variant="ghost" size="icon" title="Excluir" aria-label={`Excluir contrato de ${title}`}><Trash2 /></Button>}
+            title={`Excluir o contrato de ${title}?`}
+            description="O contrato e todas as parcelas são apagados, inclusive as pagas, e os boletos em aberto são cancelados no banco. Não dá para desfazer. Para encerrar e manter o histórico, use Cancelar contrato."
+            confirmLabel="Excluir contrato"
+            destructive
+            onConfirm={async () => { await deletePaymentGroup(contract.id); toast("Contrato excluído"); onChange() }}
+          />
+        </div>
+      </TableCell>
+    </TableRow>
+  )
+}
+
+function ContractCard({ contract }: { contract: PaymentGroupListItem }) {
+  const { label, tone } = getContractStatus(contract)
+  return (
+    <li>
+      <Link href={`/payment-groups/${contract.id}`} className="grid gap-3 rounded-3xl bg-card p-5">
+        <span className="flex items-start justify-between gap-3">
+          <span className="min-w-0">
+            <b className="block">{contractTitle(contract)}</b>
+            <span className="block text-[13px] text-muted-foreground">{contract.clientName}</span>
+          </span>
+          <StatusTag tone={tone}>{label}</StatusTag>
+        </span>
+        <Progress contract={contract} />
+        <span className="flex justify-between gap-3">
+          <span className="text-muted-foreground">Resta{contract.openInstallments > 0 && `, ${plural(contract.openInstallments, "cobrança", "cobranças")}`}</span>
+          <b>{formatDisplayCurrency(contract.totalRemaining)}</b>
+        </span>
+      </Link>
+    </li>
   )
 }

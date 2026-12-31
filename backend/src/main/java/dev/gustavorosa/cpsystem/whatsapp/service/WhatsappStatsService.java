@@ -29,7 +29,7 @@ import java.util.*;
  *       read = OUT with status READ; replies = IN messages.</li>
  *   <li>debtors contacted = distinct payment groups with at least one OUT in the period.</li>
  *   <li>debtors overdue = distinct groups having a non-canceled installment that was late on at least one day
- *       of [from, min(to, today)] (late days of an installment: dueDate+1 .. paymentDate, or open-ended if unpaid),
+ *       of [from, min(to, today)] (late days of an installment: effectiveDueDate+1 .. paymentDate, or open-ended if unpaid),
  *       united with the contacted groups (a debtor we contacted is by definition in collection).</li>
  *   <li>coverage = contacted / overdue * 100 (null if no overdue debtor).</li>
  *   <li>average response time = for each IN, time since the latest previous OUT of the same group (even before the
@@ -158,16 +158,17 @@ public class WhatsappStatsService {
                 rows);
     }
 
-    /** True if some day of [from, refDate] is a late day of the installment (dueDate+1 .. paymentDate, or open-ended). */
+    /** True if some day of [from, refDate] is a late day of the installment (effectiveDueDate+1 .. paymentDate, or open-ended). */
     static boolean wasLateInPeriod(Payment p, LocalDate from, LocalDate refDate) {
         if (p.getPaymentStatus() == PaymentStatus.CANCELED || p.getDueDate() == null) return false;
-        LocalDate firstLate = p.getDueDate().plusDays(1);
+        LocalDate firstLate = p.getEffectiveDueDate().plusDays(1);
         if (firstLate.isAfter(refDate)) return false;
-        LocalDate pay = p.getPaymentDate();
+        // A renegotiated installment stopped being late on the day of the agreement
+        LocalDate pay = p.getPaymentStatus() == PaymentStatus.RENEGOTIATED ? p.getClosedAt() : p.getPaymentDate();
         if (pay == null) {
             return p.getPaymentStatus() != PaymentStatus.PAID && p.getPaymentStatus() != PaymentStatus.PAID_LATE;
         }
-        return pay.isAfter(p.getDueDate()) && !pay.isBefore(from);
+        return p.isLateOn(pay) && !pay.isBefore(from);
     }
 
     private static final class GroupAcc {

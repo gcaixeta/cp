@@ -93,4 +93,56 @@ class ReportServiceTest {
 
         assertEquals(0, new BigDecimal("204.67").compareTo(captor.getValue().totalReceived()));
     }
+
+    @Test
+    void generateMonthlyReport_shouldKeepRecordedValue_ofPaymentsReceivedBeforeTheBusinessDayRule() {
+        // Venceu no sábado 14/03/2026 e foi paga na segunda, com 2 dias de juros cobrados na época
+        Payment payment = Payment.builder()
+                .originalValue(new BigDecimal("100.00"))
+                .overdueValue(new BigDecimal("102.67"))
+                .dueDate(LocalDate.of(2026, 3, 14))
+                .paymentDate(LocalDate.of(2026, 3, 16))
+                .paymentStatus(PaymentStatus.PAID_LATE)
+                .paymentGroup(PaymentGroup.builder()
+                        .lateFeeRate(new BigDecimal("0.02"))
+                        .monthlyInterestRate(new BigDecimal("0.10"))
+                        .build())
+                .build();
+
+        when(clientService.findClientById(1L)).thenReturn(new Client());
+        when(paymentRepository.findByClientIdAndDueDateBetween(eq(1L), any(), any())).thenReturn(List.of());
+        when(paymentRepository.findByClientIdAndPaymentDateBetween(eq(1L), any(), any()))
+                .thenReturn(List.of(payment));
+
+        reportService.generateMonthlyReport(1L, 3, 2026);
+
+        ArgumentCaptor<MonthlyReportData> captor = ArgumentCaptor.forClass(MonthlyReportData.class);
+        verify(pdfReportGenerator).generate(captor.capture());
+        assertEquals(0, new BigDecimal("102.67").compareTo(captor.getValue().totalReceived()));
+    }
+
+    @Test
+    void generateMonthlyReport_shouldListButNotCount_renegotiatedAndCancelledPayments() {
+        List<Payment> due = java.util.stream.Stream.of(
+                        PaymentStatus.PENDING, PaymentStatus.RENEGOTIATED, PaymentStatus.CANCELED)
+                .map(status -> Payment.builder()
+                        .originalValue(new BigDecimal("100.00"))
+                        .dueDate(LocalDate.of(2026, 3, 10))
+                        .paymentStatus(status)
+                        .paymentGroup(PaymentGroup.builder().id(1L).build())
+                        .build())
+                .toList();
+        when(clientService.findClientById(1L)).thenReturn(new Client());
+        when(paymentRepository.findByClientIdAndDueDateBetween(eq(1L), any(), any())).thenReturn(due);
+        when(paymentRepository.findByClientIdAndPaymentDateBetween(eq(1L), any(), any())).thenReturn(List.of());
+
+        reportService.generateMonthlyReport(1L, 3, 2026);
+
+        ArgumentCaptor<MonthlyReportData> captor = ArgumentCaptor.forClass(MonthlyReportData.class);
+        verify(pdfReportGenerator).generate(captor.capture());
+        MonthlyReportData data = captor.getValue();
+        assertEquals(3, data.allPayments().size());
+        assertEquals(1, data.totalPayments());
+        assertEquals(0, new BigDecimal("100.00").compareTo(data.totalOutstanding()));
+    }
 }

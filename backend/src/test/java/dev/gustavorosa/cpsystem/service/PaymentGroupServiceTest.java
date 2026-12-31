@@ -2,12 +2,15 @@ package dev.gustavorosa.cpsystem.service;
 
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
+import dev.gustavorosa.cpsystem.api.response.PaymentGroupDetailsResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
+import dev.gustavorosa.cpsystem.exception.PaymentNotFoundException;
 import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
+import dev.gustavorosa.cpsystem.model.Renegotiation;
 import dev.gustavorosa.cpsystem.model.factory.PaymentGroupFactory;
 import dev.gustavorosa.cpsystem.repository.PaymentGroupRepository;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
@@ -19,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -60,6 +64,24 @@ class PaymentGroupServiceTest {
         assertEquals("Payer", response.payerName());
         assertEquals("Test Client", response.clientName());
         assertEquals(3, response.totalInstallments());
+    }
+
+    @Test
+    void findAllPaymentGroups_shouldLeaveRenegotiatedAndCancelledOutOfTheTotals() {
+        PaymentGroup group = createMockGroup(1L, "Grupo A");
+        List<Payment> payments = createMockPayments(group); // 1 PAID, 1 OVERDUE, 1 PENDING
+        payments.get(1).setPaymentStatus(PaymentStatus.RENEGOTIATED);
+        payments.get(2).setPaymentStatus(PaymentStatus.CANCELED);
+        when(paymentGroupRepository.findAll()).thenReturn(List.of(group));
+        when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
+
+        PaymentGroupResponse response = paymentGroupService.findAllPaymentGroups(null).get(0);
+
+        assertEquals(2, response.totalInstallments());
+        assertEquals(1, response.paidInstallments());
+        assertEquals(0, response.openInstallments());
+        assertTrue(response.canceled());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.totalRemaining()));
     }
 
     @Test
@@ -116,15 +138,20 @@ class PaymentGroupServiceTest {
     @Test
     void findAllPaymentGroups_shouldCalculateTotalRemainingCorrectly() {
         PaymentGroup group = createMockGroup(1L, "Grupo E");
+        group.setLateFeeRate(new BigDecimal("0.10"));
+        group.setMonthlyInterestRate(BigDecimal.ZERO);
         List<Payment> payments = createMockPayments(group);
+        payments.get(1).setDueDate(LocalDate.now().minusDays(15));
 
         when(paymentGroupRepository.findAll()).thenReturn(List.of(group));
         when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
 
         PaymentGroupResponse response = paymentGroupService.findAllPaymentGroups(null).get(0);
 
-        // OVERDUE (overdueValue=600) + PENDING (originalValue=500) = 1100
-        assertEquals(0, new BigDecimal("1100.00").compareTo(response.totalRemaining()));
+        // Recalculado hoje: atrasada 500 + 10% de multa, mais 500 a vencer
+        assertEquals(0, new BigDecimal("550.00").compareTo(response.totalOverdue()));
+        assertEquals(1, response.futureInstallments());
+        assertEquals(0, new BigDecimal("1050.00").compareTo(response.totalRemaining()));
     }
 
     @Test
@@ -279,5 +306,35 @@ class PaymentGroupServiceTest {
         assertEquals("11987654321", response.payerPhone());
         assertEquals("mantida", response.observation());
         assertTrue(payments.stream().allMatch(p -> p.getPayerName().equals("Novo Nome")));
+    }
+
+    @Test
+    void findPaymentGroupDetails_shouldKeepInitialBalanceAfterAgreement() {
+        PaymentGroup group = createMockGroup(1L, "Grupo");
+        List<Payment> payments = new ArrayList<>(createMockPayments(group));
+        BigDecimal initial = payments.stream().map(Payment::getOriginalValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Renegotiation agreement = Renegotiation.builder().id(7L).paymentGroup(group).agreementDate(LocalDate.now())
+                .balanceValue(new BigDecimal("1000.00")).totalValue(new BigDecimal("900.00")).build();
+        payments.addFirst(Payment.builder()
+                .id(9L).client(group.getClient()).paymentGroup(group).payerName("Payer")
+                .installmentNumber(1).totalInstallments(1).originalValue(new BigDecimal("900.00"))
+                .dueDate(LocalDate.now().plusYears(1)).paymentStatus(PaymentStatus.PENDING)
+                .createdByRenegotiation(agreement).build());
+        when(paymentGroupRepository.findById(1L)).thenReturn(Optional.of(group));
+        when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
+
+        PaymentGroupDetailsResponse details = paymentGroupService.findPaymentGroupDetails(1L);
+
+        assertEquals(0, initial.compareTo(details.initialBalance()));
+        assertEquals(1L, details.contract().id());
+        assertEquals(payments.size(), details.payments().size());
+        assertEquals(9L, details.payments().getLast().id());
+    }
+
+    @Test
+    void findPaymentGroupDetails_shouldFail_whenContractDoesNotExist() {
+        when(paymentGroupRepository.findById(1L)).thenReturn(Optional.empty());
+
+        assertThrows(PaymentNotFoundException.class, () -> paymentGroupService.findPaymentGroupDetails(1L));
     }
 }

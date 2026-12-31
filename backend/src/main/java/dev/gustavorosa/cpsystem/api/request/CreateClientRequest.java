@@ -4,6 +4,7 @@ import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.utils.NameUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 public record CreateClientRequest(
     String clientName,
@@ -12,7 +13,8 @@ public record CreateClientRequest(
     String document,
     String bank,
     BigDecimal lateFeeRate,
-    BigDecimal monthlyInterestRate
+    BigDecimal monthlyInterestRate,
+    LocalDate contractEndDate
 ) {
 
     public Client toModel() {
@@ -24,6 +26,7 @@ public record CreateClientRequest(
                 .phone(phone)
                 .lateFeeRate(lateFeeRate)
                 .monthlyInterestRate(monthlyInterestRate)
+                .contractEndDate(contractEndDate)
                 .build();
     }
 }

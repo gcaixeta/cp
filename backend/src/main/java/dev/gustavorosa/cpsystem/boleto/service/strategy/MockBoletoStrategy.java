@@ -68,7 +68,7 @@ public class MockBoletoStrategy implements BankBoletoStrategy {
     public void cancelBoleto(String bankBoletoId) {
         if (!isMockId(bankBoletoId)) {
             throw new BoletoCancellationException("O boleto é real, mas o sistema está no modo de teste e não consegue "
-                + "cancelá-lo no banco. Nada foi excluído.");
+                + "cancelá-lo no banco. Nada foi alterado.");
         }
         log.info("Boleto MOCK {} cancelado", bankBoletoId);
     }
