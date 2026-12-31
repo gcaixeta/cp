@@ -1,129 +1,101 @@
 "use client"
 
-import { useState, useEffect } from "react"
 import Link from "next/link"
-import { Card, CardContent } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { Plus } from "lucide-react"
+import { ClientEditDialog } from "@/components/client-edit-dialog"
+import { CopyPhone } from "@/components/copy-phone"
+import { LoadError, Page, PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
-import { Plus, Users } from "lucide-react"
-import { fetchAllClients, type Client } from "@/lib/api"
-import { ClientDetailsDialog } from "@/components/client-details-dialog"
-import { formatDisplayDocument, formatDisplayPhone, formatDisplayPercentage } from "@/lib/format"
+import { createPreviewApi, fetchClients, fetchPaymentGroups, type Client, type PortalSummary } from "@/lib/api"
+import { formatDate } from "@/lib/dates"
+import { formatDisplayCurrency, formatDisplayDocument, formatRate } from "@/lib/format"
+import { plural } from "@/lib/payments"
+import { useLoad } from "@/lib/use-load"
+
+async function loadClients() {
+  const [clients, contracts] = await Promise.all([fetchClients(), fetchPaymentGroups()])
+  const summaries = await Promise.all(clients.map((c) => createPreviewApi(c.id).summary()))
+  return clients
+    .map((client, i) => ({ client, summary: summaries[i], contracts: contracts.filter((c) => c.clientId === client.id).length }))
+    .sort((a, b) => a.client.name.localeCompare(b.client.name))
+}
 
 export default function ClientsPage() {
-  const [clients, setClients] = useState<Client[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    loadClients()
-  }, [])
-
-  const loadClients = async () => {
-    try {
-      setLoading(true)
-      const data = await fetchAllClients()
-      setClients(data)
-    } catch (error) {
-      console.error("Failed to load clients:", error)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const { data, failed, loading, reload } = useLoad("clients with figures", loadClients)
 
   return (
-    <main className="sm:ml-14 p-4">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="flex items-center gap-4">
-            <h1 className="text-2xl font-bold text-gray-800">Clientes</h1>
-            <Link href="/clients/new">
-              <Button size="sm" className="gap-2">
-                <Plus className="h-4 w-4" />
-                Novo Cliente
-              </Button>
-            </Link>
-          </div>
+    <Page>
+      <PageHeader title="Clientes">
+        <Button asChild>
+          <Link href="/clients/new"><Plus />Novo cliente</Link>
+        </Button>
+      </PageHeader>
+      {failed && <LoadError onRetry={reload}>Não foi possível carregar os clientes.</LoadError>}
+      {loading && <p className="text-muted-foreground">Carregando...</p>}
+      {data?.length === 0 && (
+        <div className="rounded-3xl bg-card p-6">
+          <h2 className="text-xl font-bold">Nenhum cliente ainda</h2>
+          <p className="text-muted-foreground">Cadastre o primeiro para começar a criar contratos.</p>
         </div>
-
-        <Card>
-          <CardContent>
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="table-fixed w-full min-w-[1000px]">
-                <colgroup>
-                  <col className="w-[22%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[10%]" />
-                  <col className="w-[10%]" />
-                  <col className="w-[12%]" />
-                </colgroup>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nome</TableHead>
-                    <TableHead>Documento</TableHead>
-                    <TableHead>Telefone</TableHead>
-                    <TableHead>Banco</TableHead>
-                    <TableHead className="text-center">Taxa Multa</TableHead>
-                    <TableHead className="text-center">Juros Mensal</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="h-24 text-center">
-                        Carregando clientes...
-                      </TableCell>
-                    </TableRow>
-                  ) : clients.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="h-40">
-                        <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground">
-                          <Users className="h-12 w-12 opacity-50" />
-                          <div className="text-center">
-                            <p className="font-medium">Nenhum cliente cadastrado</p>
-                            <p className="text-sm">Cadastre seu primeiro cliente para começar</p>
-                          </div>
-                          <Link href="/clients/new">
-                            <Button className="gap-2">
-                              <Plus className="h-4 w-4" />
-                              Novo Cliente
-                            </Button>
-                          </Link>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    clients.map((client) => (
-                      <TableRow key={client.id} className="hover:bg-muted/50">
-                        <TableCell className="font-medium">{client.name}</TableCell>
-                        <TableCell>{formatDisplayDocument(client.document)}</TableCell>
-                        <TableCell>{formatDisplayPhone(client.phone)}</TableCell>
-                        <TableCell>{client.bank || "---"}</TableCell>
-                        <TableCell className="text-center">{formatDisplayPercentage(client.lateFeeRate)}</TableCell>
-                        <TableCell className="text-center">{formatDisplayPercentage(client.monthlyInterestRate)}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center justify-end gap-2">
-                            <ClientDetailsDialog client={client} onSuccess={loadClients} />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+      )}
+      <div className="grid gap-5 xl:grid-cols-2">
+        {data?.map((item) => <ClientCard key={item.client.id} {...item} onChange={reload} />)}
       </div>
-    </main>
+    </Page>
+  )
+}
+
+const initials = (name: string) => name.split(/\s+/).filter((word) => word.length > 2).slice(0, 2).map((word) => word[0].toUpperCase()).join("")
+
+interface ClientCardProps {
+  client: Client
+  summary: PortalSummary
+  contracts: number
+  onChange: () => void
+}
+
+function ClientCard({ client, summary, contracts, onChange }: ClientCardProps) {
+  const month = [
+    { label: "Recebido no mês", value: summary.received.value },
+    { label: "A receber", value: summary.receivable.value - summary.overdue.value },
+    { label: "Em atraso no mês", value: summary.overdue.value },
+  ]
+  return (
+    <article className="flex flex-col gap-4 rounded-3xl bg-card p-5 sm:p-6">
+      <header className="flex items-center gap-3.5">
+        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-[18px] bg-gold text-lg font-bold text-gold-foreground">{initials(client.name)}</span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl leading-tight font-bold break-words">{client.name}</h2>
+          <p className="text-[13px] text-muted-foreground">{formatDisplayDocument(client.document)}</p>
+        </div>
+        <ClientEditDialog client={client} onSuccess={onChange} />
+      </header>
+      <dl className="grid grid-cols-3 gap-3">
+        <Fact label="Banco" value={client.bank || "Não informado"} />
+        <Fact label="Multa" value={formatRate(client.lateFeeRate)} />
+        <Fact label="Juros ao mês" value={formatRate(client.monthlyInterestRate)} />
+      </dl>
+      <div><CopyPhone phone={client.phone} name={client.name} /></div>
+      {client.contractEndDate && (
+        <p className="text-sm text-muted-foreground">Contrato com a CP vence em <b className="text-foreground">{formatDate(client.contractEndDate)}</b></p>
+      )}
+      <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-muted p-4 sm:grid-cols-3">
+        {month.map((m) => <Fact key={m.label} label={m.label} value={formatDisplayCurrency(m.value)} />)}
+      </dl>
+      <footer className="flex flex-wrap gap-2">
+        <Button asChild variant="outline"><Link href={`/payment-groups?client=${client.id}`}>{plural(contracts, "contrato", "contratos")}</Link></Button>
+        <Button asChild variant="ghost"><Link href={`/reports?client=${client.id}`}>Relatório</Link></Button>
+        <Button asChild variant="ghost"><Link href={`/clients/${client.id}/preview`}>Ver como o cliente</Link></Button>
+      </footer>
+    </article>
+  )
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[13px] font-semibold text-muted-foreground">{label}</dt>
+      <dd className="font-bold break-words">{value}</dd>
+    </div>
   )
 }

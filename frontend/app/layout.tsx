@@ -3,6 +3,7 @@ import { Montserrat } from "next/font/google";
 import "./globals.css";
 
 import { AuthLayoutWrapper } from "@/components/auth-layout-wrapper";
+import { Toaster } from "@/components/ui/sonner";
 import { ClientErrorListener } from "@/components/client-error-listener";
 
 const montserrat = Montserrat({
@@ -28,6 +29,7 @@ export default function RootLayout({
         className="min-h-screen bg-background font-sans antialiased">
         <ClientErrorListener />
         <AuthLayoutWrapper>{children}</AuthLayoutWrapper>
+        <Toaster />
       </body>
     </html>
   );

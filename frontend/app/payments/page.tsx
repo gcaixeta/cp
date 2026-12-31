@@ -1,288 +1,234 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
-import { useRouter } from "next/navigation"
-import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getExpandedRowModel,
-  flexRender,
-  type SortingState,
-  type ExpandedState,
-} from "@tanstack/react-table"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Suspense, useState } from "react"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
+import { Plus, X } from "lucide-react"
+import { CopyPhone } from "@/components/copy-phone"
+import { ClientFilter, FilterChips, MonthNav, SearchInput } from "@/components/filters"
+import { LoadError, Page, PageHeader } from "@/components/page"
+import { PaymentDetailsSheet } from "@/components/payment-details-sheet"
+import { PaymentStatusTag } from "@/components/payment-status"
 import { Button } from "@/components/ui/button"
-import { Plus, Banknote } from "lucide-react"
-import { fetchClients, fetchGroupedPayments, markPaymentAsPaid, type Client, type GroupedPaymentResponse } from "@/lib/api"
-import { cn } from "@/lib/utils"
-import { getPaymentColumns, type PaymentRow } from "./columns"
+import { fetchClients, fetchGroupedPayments, type PaymentResponse } from "@/lib/api"
+import { currentMonth, formatDate, formatDayMonth, formatWeekday, isMonth, monthOf, splitMonth, todayIso } from "@/lib/dates"
+import { formatDisplayCurrency } from "@/lib/format"
+import { settlePayment } from "@/lib/payment-actions"
+import { flattenGroups, getCurrentValue, getDateNotes, getPaymentState, getSurcharge, installmentLabel, isOpen, isPaid, plural } from "@/lib/payments"
+import { useLoad } from "@/lib/use-load"
+import { cn, normalizeText } from "@/lib/utils"
+
+const STATUSES = [
+  { value: "all", label: "Todas" },
+  { value: "open", label: "Pendentes" },
+  { value: "paid", label: "Pagas" },
+  { value: "late", label: "Atrasadas" },
+  { value: "renegotiated", label: "Renegociadas" },
+  { value: "canceled", label: "Canceladas" },
+] as const
+type Status = (typeof STATUSES)[number]["value"]
+
+const SORTS = [
+  { value: "dueDate", label: "Vencimento" },
+  { value: "payer", label: "Pagador" },
+  { value: "value", label: "Maior valor" },
+] as const
+type Sort = (typeof SORTS)[number]["value"]
+
+function matchesStatus(payment: PaymentResponse, status: Status) {
+  const state = getPaymentState(payment)
+  switch (status) {
+    case "all": return true
+    case "open": return state === "PENDING" || state === "TODAY"
+    case "paid": return isPaid(payment)
+    case "late": return state === "OVERDUE"
+    case "renegotiated": return state === "RENEGOTIATED"
+    case "canceled": return state === "CANCELED"
+  }
+}
 
 export default function PaymentsPage() {
-  const router = useRouter()
-  const [clients, setClients] = useState<Client[]>([])
-  const [payments, setPayments] = useState<GroupedPaymentResponse[]>([])
-  const [loading, setLoading] = useState(true)
-  const [sorting, setSorting] = useState<SortingState>([])
-  const [expanded, setExpanded] = useState<ExpandedState>({})
+  // useSearchParams needs a boundary to be prerendered
+  return (
+    <Suspense>
+      <Payments />
+    </Suspense>
+  )
+}
 
-  // Filters
-  const [selectedClient, setSelectedClient] = useState<string>("all")
-  const [selectedStatus, setSelectedStatus] = useState<string>("all")
-  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1)
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear())
+function Payments() {
+  const params = useSearchParams()
+  const monthParam = params.get("month")
+  const statusParam = params.get("status")
+  const today = todayIso()
 
-  useEffect(() => {
-    fetchClients().then(setClients).catch(console.error)
-  }, [])
+  const [month, setMonth] = useState(isMonth(monthParam) ? monthParam : currentMonth())
+  const [day, setDay] = useState(params.get("day"))
+  const [status, setStatus] = useState<Status>(STATUSES.find((s) => s.value === statusParam)?.value ?? "all")
+  const [client, setClient] = useState("all")
+  const [search, setSearch] = useState("")
+  const [sort, setSort] = useState<Sort>("dueDate")
+  const [selected, setSelected] = useState<PaymentResponse | null>(null)
 
-  useEffect(() => {
-    setLoading(true)
-    fetchGroupedPayments({
-      clientId: selectedClient,
-      status: selectedStatus,
-      month: selectedMonth,
-      year: selectedYear,
-    })
-      .then(setPayments)
-      .catch(console.error)
-      .finally(() => setLoading(false))
-  }, [selectedClient, selectedStatus, selectedMonth, selectedYear])
+  const { data: clients } = useLoad("clients", fetchClients)
+  const { data, failed, loading, reload } = useLoad(`payments ${month}`, async () => flattenGroups(await fetchGroupedPayments(splitMonth(month))))
 
-  const refreshPayments = async () => {
-    try {
-      const updatedPayments = await fetchGroupedPayments({
-        clientId: selectedClient,
-        status: selectedStatus,
-        month: selectedMonth,
-        year: selectedYear,
-      })
-      setPayments(updatedPayments)
-    } catch (error) {
-      console.error("Failed to refresh payments:", error)
-    }
-  }
+  const clientNames = new Map(clients?.map((c) => [c.id, c.name]))
+  const term = normalizeText(search)
+  const matching = (data ?? []).filter(
+    (p) =>
+      (client === "all" || String(p.clientId) === client) &&
+      matchesStatus(p, status) &&
+      normalizeText(p.payerName).includes(term)
+  )
+  const inMonth = matching.filter((p) => monthOf(p.dueDate) === month && (!day || p.dueDate === day || p.effectiveDueDate === day))
+  // Late ones of any month come along, so that nothing is forgotten
+  const earlier = day ? [] : matching.filter((p) => p.dueDate < `${month}-01`)
 
-  const handleMarkAsPaid = async (paymentId: number) => {
-    try {
-      await markPaymentAsPaid(paymentId)
-      // Refresh payments after marking as paid
-      await refreshPayments()
-    } catch (error) {
-      console.error("Failed to mark payment as paid:", error)
-    }
-  }
-
-  const data: PaymentRow[] = useMemo(
-    () => payments.map((group) => ({ ...group.mainPayment, subRows: group.overduePayments })),
-    [payments]
+  const byDay = new Map<string, PaymentResponse[]>()
+  for (const p of inMonth) byDay.set(p.dueDate, [...(byDay.get(p.dueDate) ?? []), p])
+  const sorted = [...inMonth].sort((a, b) =>
+    sort === "payer" ? a.payerName.localeCompare(b.payerName) : getCurrentValue(b) - getCurrentValue(a)
   )
 
-  const columns = getPaymentColumns({ onMarkAsPaid: handleMarkAsPaid, onRefresh: refreshPayments })
-
-  const table = useReactTable({
-    data,
-    columns,
-    state: { sorting, expanded },
-    onSortingChange: setSorting,
-    onExpandedChange: setExpanded,
-    getSubRows: (row) => row.subRows,
-    getRowId: (row) => row.id.toString(),
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getExpandedRowModel: getExpandedRowModel(),
-  })
-
-  const months = [
-    { value: 1, label: "Janeiro" },
-    { value: 2, label: "Fevereiro" },
-    { value: 3, label: "Março" },
-    { value: 4, label: "Abril" },
-    { value: 5, label: "Maio" },
-    { value: 6, label: "Junho" },
-    { value: 7, label: "Julho" },
-    { value: 8, label: "Agosto" },
-    { value: 9, label: "Setembro" },
-    { value: 10, label: "Outubro" },
-    { value: 11, label: "Novembro" },
-    { value: 12, label: "Dezembro" },
-  ]
-
-  const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i)
+  const renderRow = (p: PaymentResponse, showDate = false) => (
+    <PaymentRow
+      key={p.id}
+      payment={p}
+      showDate={showDate}
+      clientName={clientNames.get(p.clientId)}
+      onOpen={() => setSelected(p)}
+      onSettle={() => settlePayment(p, reload)}
+    />
+  )
 
   return (
-    <main className="sm:ml-14 p-4">
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold text-gray-800">Pagamentos</h1>
-          <Button
-            onClick={() => router.push("/payment-groups/new")}
-            size="sm"
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Novo Grupo
+    <Page>
+      <PageHeader title="Pagamentos">
+        <MonthNav month={month} onChange={(next) => { setMonth(next); setDay(null) }} />
+        <Button asChild>
+          <Link href="/payment-groups/new"><Plus />Novo contrato</Link>
+        </Button>
+      </PageHeader>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput label="Buscar pagador" value={search} onChange={setSearch} />
+        <FilterChips label="Situação" options={[...STATUSES]} value={status} onChange={setStatus} />
+        {day && (
+          <Button type="button" size="sm" onClick={() => setDay(null)}>
+            Dia {formatDayMonth(day)}
+            <X aria-hidden />
+            <span className="sr-only">Mostrar o mês inteiro</span>
           </Button>
-        </div>
-
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap gap-4 items-end">
-              <div className="w-48">
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">Cliente</label>
-                <Select value={selectedClient} onValueChange={setSelectedClient}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Todos os Clientes" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos os Clientes</SelectItem>
-                    {clients.map((client) => (
-                      <SelectItem key={client.id} value={client.id.toString()}>
-                        {client.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="w-40">
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">Situação</label>
-                <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todas</SelectItem>
-                    <SelectItem value="PENDING">Pendente</SelectItem>
-                    <SelectItem value="PAID">Pago</SelectItem>
-                    <SelectItem value="OVERDUE">Atrasado</SelectItem>
-                    <SelectItem value="CANCELED">Cancelado</SelectItem>
-                    <SelectItem value="RENEGOTIATED">Renegociado</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="w-40">
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">Mês</label>
-                <Select value={selectedMonth.toString()} onValueChange={(value) => setSelectedMonth(parseInt(value))}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {months.map((m) => (
-                      <SelectItem key={m.value} value={m.value.toString()}>
-                        {m.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="w-32">
-                <label className="text-xs font-medium text-muted-foreground mb-1 block">Ano</label>
-                <Select value={selectedYear.toString()} onValueChange={(value) => setSelectedYear(parseInt(value))}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {years.map((y) => (
-                      <SelectItem key={y} value={y.toString()}>
-                        {y}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="rounded-md border overflow-x-auto">
-              <Table className="table-fixed w-full min-w-[1200px]">
-                <colgroup>
-                  <col className="w-[4%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[10%]" />
-                  <col className="w-[10%]" />
-                </colgroup>
-                <TableHeader>
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <TableRow key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder
-                            ? null
-                            : flexRender(header.column.columnDef.header, header.getContext())}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="h-24 text-center">
-                        Carregando...
-                      </TableCell>
-                    </TableRow>
-                  ) : data.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="h-40">
-                        <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground">
-                          <Banknote className="h-12 w-12 opacity-50" />
-                          <div className="text-center">
-                            <p className="font-medium">Nenhum pagamento encontrado</p>
-                            <p className="text-sm">Crie um novo grupo de pagamentos para começar</p>
-                          </div>
-                          <Button className="gap-2" onClick={() => router.push("/payment-groups/new")}>
-                            <Plus className="h-4 w-4" />
-                            Novo Grupo
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    table.getRowModel().rows.map((row) => (
-                      <TableRow
-                        key={row.id}
-                        className={cn(
-                          row.depth === 0 && (row.original.subRows?.length ?? 0) > 0 && "bg-orange-50/30",
-                          row.depth > 0 && "bg-muted/30"
-                        )}
-                      >
-                        {row.getVisibleCells().map((cell) => (
-                          <TableCell key={cell.id}>
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+        )}
       </div>
-    </main>
+      {clients && <ClientFilter clients={clients} value={client} onChange={setClient} allLabel="Todos os clientes" />}
+
+      {data && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-semibold text-muted-foreground">
+          <span>{plural(inMonth.length, "parcela", "parcelas")} {day ? "no dia" : "no mês"}. Ordenar por</span>
+          <FilterChips label="Ordenar por" options={[...SORTS]} value={sort} onChange={setSort} />
+        </div>
+      )}
+
+      {failed && <LoadError onRetry={reload}>Não foi possível carregar os pagamentos.</LoadError>}
+      {loading && <p className="text-muted-foreground">Carregando...</p>}
+
+      {earlier.length > 0 && (
+        <DaySection day="!" detail="antes" tone="late">
+          <h2 className="pt-3 font-bold text-destructive">Atrasadas de meses anteriores</h2>
+          {earlier.map((p) => renderRow(p, true))}
+        </DaySection>
+      )}
+      {sort === "dueDate"
+        ? [...byDay].map(([date, payments]) => (
+            <DaySection key={date} day={date.slice(8)} detail={formatWeekday(date)} label={formatDate(date)} tone={date === today ? "today" : undefined}>
+              {payments.map((p) => renderRow(p))}
+            </DaySection>
+          ))
+        : sorted.length > 0 && <div className="rounded-[22px] bg-card px-4 py-1 sm:px-5">{sorted.map((p) => renderRow(p, true))}</div>}
+
+      {data && inMonth.length === 0 && earlier.length === 0 && (
+        <div className="flex flex-col items-start gap-2 rounded-3xl bg-card p-6">
+          <h2 className="text-xl font-bold">Nenhuma parcela aqui</h2>
+          <p className="text-muted-foreground">Mude os filtros ou o mês, ou crie um contrato novo.</p>
+        </div>
+      )}
+
+      <PaymentDetailsSheet
+        payment={selected}
+        clientName={selected ? clientNames.get(selected.clientId) : undefined}
+        onClose={() => setSelected(null)}
+        onChange={reload}
+      />
+    </Page>
+  )
+}
+
+interface DaySectionProps {
+  day: string
+  detail: string
+  label?: string
+  tone?: "today" | "late"
+  children: React.ReactNode
+}
+
+function DaySection({ day, detail, label, tone, children }: DaySectionProps) {
+  return (
+    <section aria-label={label} className="grid grid-cols-[48px_minmax(0,1fr)] gap-2.5 sm:grid-cols-[64px_minmax(0,1fr)] sm:gap-3.5">
+      <div className={cn("pt-3.5 text-center", tone === "today" && "rounded-[20px] bg-gold pb-3.5 text-gold-foreground")}>
+        <strong className={cn("block text-2xl leading-none tracking-tight sm:text-[30px]", tone === "late" && "text-destructive")}>{day}</strong>
+        <span className={cn("text-sm font-semibold text-muted-foreground", tone === "today" && "text-inherit")}>{detail}</span>
+      </div>
+      <div className="rounded-[22px] bg-card px-4 py-1 sm:px-5">{children}</div>
+    </section>
+  )
+}
+
+interface PaymentRowProps {
+  payment: PaymentResponse
+  clientName?: string
+  showDate: boolean
+  onOpen: () => void
+  onSettle: () => Promise<void>
+}
+
+function PaymentRow({ payment, clientName, showDate, onOpen, onSettle }: PaymentRowProps) {
+  const [settling, setSettling] = useState(false)
+  const surcharge = getSurcharge(payment)
+  const details = [clientName, installmentLabel(payment)].filter(Boolean).join(", ")
+
+  const settle = async () => {
+    setSettling(true)
+    await onSettle()
+    setSettling(false)
+  }
+
+  return (
+    <article className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t py-3 first:border-t-0 md:grid-cols-[minmax(0,1fr)_170px_150px] xl:grid-cols-[minmax(0,1fr)_170px_150px_148px_112px]">
+      <button type="button" onClick={onOpen} className="group min-h-11 min-w-0 text-left">
+        <b className="block underline-offset-4 group-hover:underline">{payment.payerName}</b>
+        <span className="block text-[13px] text-muted-foreground">{details}</span>
+        {showDate && <span className="block text-[13px] text-muted-foreground">vencimento {formatDate(payment.dueDate)}</span>}
+        {getDateNotes(payment).map((note) => <span key={note} className="block text-[13px] text-muted-foreground">{note}</span>)}
+        {isOpen(payment) && payment.expectedPaymentDate && (
+          <span className="block text-[13px] font-bold text-[#7A5600]">previsão {formatDayMonth(payment.expectedPaymentDate)}</span>
+        )}
+      </button>
+      <div className="max-md:col-start-1 max-md:row-start-2"><CopyPhone phone={payment.payerPhone} name={payment.payerName} /></div>
+      <div className="text-right max-md:col-start-2 max-md:row-start-1">
+        <b className="text-[17px] whitespace-nowrap">{formatDisplayCurrency(getCurrentValue(payment))}</b>
+        {surcharge > 0 && <span className="block text-[13px] text-muted-foreground">{formatDisplayCurrency(surcharge)} de multa e juros</span>}
+      </div>
+      <div className="max-md:col-start-2 max-md:row-start-2 max-md:justify-self-end">
+        <PaymentStatusTag payment={payment} />
+        {payment.paymentDate && <span className="mt-0.5 block text-[13px] text-muted-foreground">pago em {formatDayMonth(payment.paymentDate)}</span>}
+      </div>
+      {isOpen(payment) && (
+        <Button type="button" variant="outline" disabled={settling} onClick={settle} aria-label={`Dar baixa: ${payment.payerName}`} className="max-xl:col-span-full max-xl:justify-self-end">
+          Dar baixa
+        </Button>
+      )}
+    </article>
   )
 }

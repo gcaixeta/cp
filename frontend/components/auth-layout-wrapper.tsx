@@ -11,11 +11,12 @@ export function AuthLayoutWrapper({ children }: { children: React.ReactNode }) {
   // The client area has its own session, header and login
   if (isClientArea(pathname)) return <>{children}</>;
 
-  const isLoginPage = pathname === "/login";
+  // The preview shows the client area's own header
+  const hasSidebar = pathname !== "/login" && !/^\/clients\/\d+\/preview(\/|$)/.test(pathname);
 
   return (
     <AuthGuard>
-      {!isLoginPage && <Sidebar />}
+      {hasSidebar && <Sidebar />}
       {children}
     </AuthGuard>
   );

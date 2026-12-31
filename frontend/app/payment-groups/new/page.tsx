@@ -1,507 +1,209 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useForm, useWatch } from "react-hook-form"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useForm } from "react-hook-form"
-import { format } from "date-fns"
-import { ptBR } from "date-fns/locale"
-import { CalendarIcon, Loader2, ChevronDownIcon } from "lucide-react"
+import { addMonths } from "date-fns"
 import * as z from "zod"
-
+import { Loader2 } from "lucide-react"
+import { toast } from "sonner"
+import { DateField } from "@/components/date-field"
+import { ClientFilter } from "@/components/filters"
+import { LoadError, Page, PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { Checkbox } from "@/components/ui/checkbox"
-import { createPaymentGroup, fetchClients, fetchClientById, type Client } from "@/lib/api"
-import { cn } from "@/lib/utils"
-import { formatDocument as formatDocumentInput, formatPhone, formatInputCurrency, formatInputPercentage } from "@/lib/format"
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Input } from "@/components/ui/input"
+import { createPaymentGroup, fetchClients, getServerErrorMessage } from "@/lib/api"
+import { formatDate, toDate, toIso } from "@/lib/dates"
+import {
+  formatDisplayCurrency, formatDocument, formatInputCurrency, formatInputPercentage, formatPhone,
+  parseInputCurrency, parseInputPercentage, toInputPercentage,
+} from "@/lib/format"
+import { plural } from "@/lib/payments"
+import { useLoad } from "@/lib/use-load"
+
+const MAX_INSTALLMENTS = 360
 
 const formSchema = z.object({
-  clientId: z.string().min(1, "Selecione um cliente"),
-  payerName: z.string().min(3, "Nome deve ter no mínimo 3 caracteres").max(100, "Nome deve ter no máximo 100 caracteres"),
-  payerDocument: z.string().min(11, "CPF/CNPJ inválido").max(18, "CPF/CNPJ inválido"),
-  payerPhone: z.string().optional(),
-  monthlyValue: z.string().min(1, "Valor mensal é obrigatório"),
-  totalInstallments: z.string().min(1, "Número de parcelas é obrigatório"),
-  lateFeeRate: z.string().optional(),
-  monthlyInterestRate: z.string().optional(),
-  firstInstallmentDueDate: z.date(),
-  observation: z.string().max(400, "Observação deve ter no máximo 400 caracteres").optional(),
-  generateBoletos: z.boolean().optional(),
+  clientId: z.string().min(1, "Escolha o cliente"),
+  payerName: z.string().trim().min(3, "Use no mínimo 3 letras").max(100, "Use no máximo 100 letras"),
+  payerDocument: z.string().refine((v) => [11, 14].includes(v.replace(/\D/g, "").length), "CPF ou CNPJ incompleto"),
+  payerPhone: z.string(),
+  monthlyValue: z.string().refine((v) => parseInputCurrency(v) > 0, "Informe o valor"),
+  totalInstallments: z.string().refine((v) => Number(v) >= 1 && Number(v) <= MAX_INSTALLMENTS, `De 1 a ${MAX_INSTALLMENTS}`),
+  firstInstallmentDueDate: z.string().min(1, "Escolha a data"),
+  lateFeeRate: z.string(),
+  monthlyInterestRate: z.string(),
+  observation: z.string().max(400, "Use no máximo 400 letras"),
+  generateBoletos: z.boolean(),
 })
+type FormValues = z.infer<typeof formSchema>
 
-export default function NewPaymentGroupPage() {
+export default function NewContractPage() {
   const router = useRouter()
-  const [clients, setClients] = useState<Client[]>([])
-  const [isLoadingClients, setIsLoadingClients] = useState(true)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [datePickerOpen, setDatePickerOpen] = useState(false)
-
-  const form = useForm<z.infer<typeof formSchema>>({
+  const { data: clients, failed, reload } = useLoad("clients", fetchClients)
+  const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      clientId: "",
-      payerName: "",
-      payerDocument: "",
-      payerPhone: "",
-      monthlyValue: "",
-      totalInstallments: "",
-      lateFeeRate: "",
-      monthlyInterestRate: "",
-      observation: "",
-      generateBoletos: false,
+      clientId: "", payerName: "", payerDocument: "", payerPhone: "", monthlyValue: "", totalInstallments: "",
+      firstInstallmentDueDate: "", lateFeeRate: "", monthlyInterestRate: "", observation: "", generateBoletos: false,
     },
   })
+  const { control } = form
+  const saving = form.formState.isSubmitting
 
-  useEffect(() => {
-    const loadClients = async () => {
-      try {
-        const data = await fetchClients()
-        setClients(data)
-      } catch (error) {
-        console.error("Failed to load clients:", error)
-      } finally {
-        setIsLoadingClients(false)
-      }
-    }
-    loadClients()
-  }, [])
-
-  const handleClientChange = async (clientId: string) => {
-    if (clientId) {
-      try {
-        const client = await fetchClientById(parseInt(clientId))
-        
-        if (client.lateFeeRate) {
-          const percentage = (client.lateFeeRate * 100).toFixed(2)
-          form.setValue("lateFeeRate", percentage.replace(".", ","))
-        }
-        
-        if (client.monthlyInterestRate) {
-          const percentage = (client.monthlyInterestRate * 100).toFixed(2)
-          form.setValue("monthlyInterestRate", percentage.replace(".", ","))
-        }
-      } catch (error) {
-        console.error("Failed to load client details:", error)
-      }
-    }
+  const handleClientChange = (clientId: string) => {
+    const client = clients?.find((c) => String(c.id) === clientId)
+    form.setValue("clientId", clientId, { shouldValidate: true })
+    form.setValue("lateFeeRate", toInputPercentage(client?.lateFeeRate ?? null))
+    form.setValue("monthlyInterestRate", toInputPercentage(client?.monthlyInterestRate ?? null))
   }
 
-  const onSubmit = async (values: z.infer<typeof formSchema>) => {
-    setIsSubmitting(true)
-    
+  const onSubmit = async (values: FormValues) => {
     try {
-      // Parse currency value (1.234,56 -> 1234.56)
-      const monthlyValue = parseFloat(
-        values.monthlyValue.replace(/\./g, "").replace(",", ".")
-      )
-      
-      // Parse percentage values (2,50 -> 0.025)
-      const lateFeeRate = values.lateFeeRate
-        ? parseFloat(values.lateFeeRate.replace(",", ".")) / 100
-        : undefined
-      
-      const monthlyInterestRate = values.monthlyInterestRate
-        ? parseFloat(values.monthlyInterestRate.replace(",", ".")) / 100
-        : undefined
-      
-      // Format date to ISO (YYYY-MM-DD)
-      const firstInstallmentDueDate = format(values.firstInstallmentDueDate, "yyyy-MM-dd")
-      
       await createPaymentGroup({
-        clientId: parseInt(values.clientId),
+        clientId: Number(values.clientId),
         payerName: values.payerName,
         payerDocument: values.payerDocument.replace(/\D/g, ""),
-        payerPhone: values.payerPhone?.replace(/\D/g, ""),
-        monthlyValue,
-        totalInstallments: parseInt(values.totalInstallments),
-        lateFeeRate,
-        monthlyInterestRate,
-        firstInstallmentDueDate,
-        observation: values.observation || undefined,
+        payerPhone: values.payerPhone.replace(/\D/g, "") || undefined,
+        monthlyValue: parseInputCurrency(values.monthlyValue),
+        totalInstallments: Number(values.totalInstallments),
+        lateFeeRate: parseInputPercentage(values.lateFeeRate),
+        monthlyInterestRate: parseInputPercentage(values.monthlyInterestRate),
+        firstInstallmentDueDate: values.firstInstallmentDueDate,
+        observation: values.observation.trim() || undefined,
         generateBoletos: values.generateBoletos,
       })
-      
-      // Success - redirect to payments page
-      router.push("/payments")
+      toast(`Contrato de ${values.payerName} criado`)
+      router.push("/payment-groups")
     } catch (error) {
-      console.error("Failed to create payment group:", error)
-      alert("Erro ao criar grupo de pagamentos. Por favor, tente novamente.")
-    } finally {
-      setIsSubmitting(false)
+      console.error("Failed to create contract:", error)
+      toast.error(getServerErrorMessage(error, "Não foi possível criar o contrato. Tente de novo."))
     }
   }
 
+  const text = (name: "payerName" | "payerDocument" | "payerPhone" | "monthlyValue" | "totalInstallments" | "lateFeeRate" | "monthlyInterestRate" | "observation", label: string, options: { placeholder?: string; format?: (value: string) => string; maxLength?: number; description?: string } = {}) => (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            <Input
+              inputMode={options.format ? "numeric" : undefined}
+              placeholder={options.placeholder}
+              maxLength={options.maxLength}
+              {...field}
+              onChange={(e) => field.onChange(options.format ? options.format(e.target.value) : e.target.value)}
+            />
+          </FormControl>
+          {options.description && <FormDescription>{options.description}</FormDescription>}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+
   return (
-    <main className="sm:ml-14 p-4">
-    <div className="max-w-3xl mx-auto py-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Novo Grupo de Pagamentos</CardTitle>
-          <CardDescription>
-            Crie um novo grupo de pagamentos para um cliente. As taxas de juros e multa podem ser preenchidas automaticamente ao selecionar um cliente.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-              {/* Client Selection */}
-              <FormField
-                control={form.control}
-                name="clientId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cliente</FormLabel>
-                    <Select
-                      onValueChange={(value) => {
-                        field.onChange(value)
-                        if (value) {
-                          handleClientChange(value)
-                        }
-                      }}
-                      value={field.value}
-                      disabled={isLoadingClients}
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder={isLoadingClients ? "Carregando..." : "Selecione um cliente"} />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {clients.map((client) => (
-                          <SelectItem key={client.id} value={client.id.toString()}>
-                            {client.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+    <Page>
+      <PageHeader title="Novo contrato" back={{ href: "/payment-groups", label: "Contratos" }} />
+      {failed && <LoadError onRetry={reload}>Não foi possível carregar os clientes.</LoadError>}
+      <Form {...form}>
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4 rounded-3xl bg-card p-5 sm:p-6">
+            <h2 className="text-xl font-bold">De quem é a cobrança</h2>
+            <FormField
+              control={control}
+              name="clientId"
+              render={({ field }) => (
+                <FormItem>
+                  {clients ? <ClientFilter clients={clients} value={field.value} onChange={handleClientChange} /> : !failed && <p className="text-muted-foreground">Carregando...</p>}
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <h2 className="mt-2 text-xl font-bold">Quem paga</h2>
+            {text("payerName", "Nome do pagador")}
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              {text("payerDocument", "CPF ou CNPJ", { placeholder: "000.000.000-00", format: formatDocument, maxLength: 18 })}
+              {text("payerPhone", "Telefone (opcional)", { placeholder: "(00) 00000-0000", format: formatPhone, maxLength: 15 })}
+            </div>
+
+            <h2 className="mt-2 text-xl font-bold">Parcelas</h2>
+            <div className="grid items-start gap-4 sm:grid-cols-3">
+              {text("monthlyValue", "Valor mensal (R$)", { placeholder: "0,00", format: (v) => formatInputCurrency(v || "0") })}
+              {text("totalInstallments", "Nº de parcelas", { placeholder: "12", format: (v) => v.replace(/\D/g, "").slice(0, 3) })}
+              <DateField control={control} name="firstInstallmentDueDate" label="1º vencimento" placeholder="Escolha" />
+            </div>
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              {text("lateFeeRate", "Multa por atraso (%)", { placeholder: "0,00", format: formatInputPercentage })}
+              {text("monthlyInterestRate", "Juros ao mês (%)", { placeholder: "0,00", format: formatInputPercentage })}
+            </div>
+            <p className="text-sm text-muted-foreground">Vêm do cadastro do cliente, e você pode mudar.</p>
+            {text("observation", "Observação (opcional)")}
+
+            <FormField
+              control={control}
+              name="generateBoletos"
+              render={({ field }) => (
+                <FormItem className="flex items-start gap-3 rounded-lg bg-muted p-4">
+                  <FormControl><Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} /></FormControl>
+                  <div>
+                    <FormLabel className="font-bold">Gerar boletos automaticamente</FormLabel>
                     <FormDescription>
-                      Selecione o cliente responsável pelo grupo de pagamentos
+                      Só pelo Banco Inter configurado no sistema. Para clientes de outros bancos, deixe desmarcado.
                     </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                  </div>
+                </FormItem>
+              )}
+            />
+            <Button type="submit" size="lg" disabled={saving}>
+              {saving && <Loader2 className="animate-spin" />}
+              Criar contrato
+            </Button>
+          </form>
+          <ContractPreview form={form} clientNames={new Map(clients?.map((c) => [String(c.id), c.name]))} />
+        </div>
+      </Form>
+    </Page>
+  )
+}
 
-              {/* Payer Information */}
-              <div className="space-y-4">
-                <h3 className="text-lg font-medium">Informações do Pagador</h3>
-                
-                <FormField
-                  control={form.control}
-                  name="payerName"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Nome do Pagador</FormLabel>
-                      <FormControl>
-                        <Input placeholder="João Silva" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+function ContractPreview({ form, clientNames }: { form: ReturnType<typeof useForm<FormValues>>; clientNames: Map<string, string> }) {
+  const values = useWatch({ control: form.control })
+  const value = parseInputCurrency(values.monthlyValue ?? "")
+  const count = Math.min(Number(values.totalInstallments) || 0, MAX_INSTALLMENTS)
+  const first = values.firstInstallmentDueDate
+  const complete = value > 0 && count > 0 && first
 
-                <FormField
-                  control={form.control}
-                  name="payerDocument"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>CPF/CNPJ</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="000.000.000-00"
-                          {...field}
-                          onChange={(e) => {
-                            const formatted = formatDocumentInput(e.target.value)
-                            field.onChange(formatted)
-                          }}
-                          maxLength={18}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="payerPhone"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Telefone do Pagador (opcional)</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="(00) 00000-0000"
-                          {...field}
-                          onChange={(e) => {
-                            const formatted = formatPhone(e.target.value)
-                            field.onChange(formatted)
-                          }}
-                          maxLength={15}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-              {/* Payment Details */}
-              <div className="space-y-4">
-                <h3 className="text-lg font-medium">Detalhes do Pagamento</h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormField
-                    control={form.control}
-                    name="monthlyValue"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Valor Mensal</FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <span className="absolute left-3 top-2.5 text-muted-foreground">
-                              R$
-                            </span>
-                            <Input
-                              placeholder="0,00"
-                              className="pl-10"
-                              {...field}
-                              onChange={(e) => {
-                                const formatted = formatInputCurrency(e.target.value)
-                                field.onChange(formatted)
-                              }}
-                            />
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="totalInstallments"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Número de Parcelas</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            placeholder="12"
-                            min="1"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              </div>
-
-              {/* Interest Rates */}
-              <div className="space-y-4">
-                <h3 className="text-lg font-medium">Taxas de Juros (opcional)</h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormField
-                    control={form.control}
-                    name="lateFeeRate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Taxa de Multa (%)</FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <Input
-                              placeholder="0,00"
-                              {...field}
-                              onChange={(e) => {
-                                const formatted = formatInputPercentage(e.target.value)
-                                field.onChange(formatted)
-                              }}
-                            />
-                            <span className="absolute right-3 top-2.5 text-muted-foreground">
-                              %
-                            </span>
-                          </div>
-                        </FormControl>
-                        <FormDescription>Ex: 2,00 para 2%</FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="monthlyInterestRate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Juros Mensal (%)</FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <Input
-                              placeholder="0,00"
-                              {...field}
-                              onChange={(e) => {
-                                const formatted = formatInputPercentage(e.target.value)
-                                field.onChange(formatted)
-                              }}
-                            />
-                            <span className="absolute right-3 top-2.5 text-muted-foreground">
-                              %
-                            </span>
-                          </div>
-                        </FormControl>
-                        <FormDescription>Ex: 1,00 para 1% ao mês</FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              </div>
-
-              {/* First Due Date */}
-              <FormField
-                control={form.control}
-                name="firstInstallmentDueDate"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Data do Primeiro Vencimento</FormLabel>
-                    <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
-                      <PopoverTrigger asChild>
-                        <FormControl>
-                          <Button
-                            variant="outline"
-                            className={cn(
-                              "w-full justify-between font-normal",
-                              !field.value && "text-muted-foreground"
-                            )}
-                          >
-                            {field.value ? (
-                              format(field.value, "dd 'de' MMMM 'de' yyyy", { locale: ptBR })
-                            ) : (
-                              <span>Selecione uma data</span>
-                            )}
-                            <ChevronDownIcon className="h-4 w-4 opacity-50" />
-                          </Button>
-                        </FormControl>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto overflow-hidden p-0" align="start">
-                        <Calendar
-                          mode="single"
-                          selected={field.value}
-                          captionLayout="dropdown"
-                          onSelect={(date) => {
-                            field.onChange(date)
-                            setDatePickerOpen(false)
-                          }}
-                          fromYear={2015}
-                          toYear={2030}
-                        />
-                      </PopoverContent>
-                    </Popover>
-                    <FormDescription>
-                      A data da primeira parcela do grupo
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {/* Observation */}
-              <FormField
-                control={form.control}
-                name="observation"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Observação (opcional)</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder="Observações adicionais sobre este grupo de pagamentos"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {/* Generate Boletos */}
-              <FormField
-                control={form.control}
-                name="generateBoletos"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 bg-muted/50">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <div className="space-y-1 leading-none">
-                      <FormLabel className="font-semibold">
-                        Gerar boletos automaticamente
-                      </FormLabel>
-                      <FormDescription>
-                        Ao ativar esta opção, os boletos serão gerados automaticamente para cada parcela através do Banco Inter
-                      </FormDescription>
-                    </div>
-                  </FormItem>
-                )}
-              />
-            </form>
-          </Form>
-        </CardContent>
-        <CardFooter className="flex justify-between border-t p-6">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => router.push("/payments")}
-            disabled={isSubmitting}
-          >
-            Cancelar
-          </Button>
-          <Button
-            type="submit"
-            onClick={form.handleSubmit(onSubmit)}
-            disabled={isSubmitting}
-          >
-            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isSubmitting ? "Criando..." : "Criar Grupo"}
-          </Button>
-        </CardFooter>
-      </Card>
-    </div>
-    </main>
+  return (
+    <section aria-label="Como vai ficar" className="rounded-3xl bg-primary p-5 text-primary-foreground sm:p-6">
+      <h2 className="text-xl font-bold">Como vai ficar</h2>
+      <p className="mt-4 font-bold">{values.payerName || "Nome do pagador"}</p>
+      <p className="text-[#CFD3EC]">{clientNames.get(values.clientId ?? "") ?? "Cliente"}</p>
+      {complete ? (
+        <>
+          <p className="mt-2 mb-4 flex flex-wrap items-baseline gap-x-3">
+            <strong className="text-[34px] tracking-tight">{formatDisplayCurrency(value * count)}</strong>
+            em {plural(count, "parcela", "parcelas")}
+          </p>
+          <ol className="max-h-[620px] overflow-y-auto">
+            {Array.from({ length: count }, (_, i) => (
+              <li key={i} className="grid grid-cols-[36px_1fr_auto] gap-2.5 border-t border-dashed border-white/35 py-2.5">
+                <b className="text-gold">{i + 1}</b>
+                {formatDate(toIso(addMonths(toDate(first), i)))}
+                <b>{formatDisplayCurrency(value)}</b>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-4 text-sm text-[#CFD3EC]">Vencimento em fim de semana ou feriado pode ser pago até o próximo dia útil, sem multa.</p>
+        </>
+      ) : (
+        <p className="mt-4 text-[#CFD3EC]">Preencha o valor, o número de parcelas e o primeiro vencimento para ver as datas.</p>
+      )}
+    </section>
   )
 }

@@ -308,6 +308,19 @@ export async function fetchPaymentGroups(filters?: {
   return handleResponse<PaymentGroupListItem[]>(response);
 }
 
+export interface PaymentGroupDetails {
+  contract: PaymentGroupListItem;
+  /** Sum of the installments the contract was created with, before any agreement */
+  initialBalance: number;
+  /** Every installment, renegotiated and cancelled ones included, oldest due date first */
+  payments: PaymentResponse[];
+}
+
+export async function fetchPaymentGroup(id: number): Promise<PaymentGroupDetails> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}`);
+  return handleResponse<PaymentGroupDetails>(response);
+}
+
 export async function updatePaymentGroup(id: number, data: {
   payerName: string;
   payerPhone: string;
@@ -419,6 +432,56 @@ export async function deleteClient(id: number): Promise<void> {
     method: 'DELETE',
   });
   return handleResponse<void>(response);
+}
+
+// ==========================================
+// CLIENT ACCESS
+// ==========================================
+
+export interface ClientAccess {
+  id: number;
+  name: string;
+  email: string | null;
+  status: 'INVITED' | 'ACTIVE' | 'BLOCKED';
+  /** Expiration of the link not used yet; null when there is none */
+  inviteExpiresAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface ClientInvite {
+  access: ClientAccess;
+  /** Only this response carries it */
+  inviteToken: string;
+  expiresAt: string;
+}
+
+export async function fetchClientAccesses(clientId: number): Promise<ClientAccess[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/client/${clientId}/access`);
+  return handleResponse<ClientAccess[]>(response);
+}
+
+export async function createClientAccess(clientId: number, name: string): Promise<ClientInvite> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/client/${clientId}/access`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  return handleResponse<ClientInvite>(response);
+}
+
+export async function renewClientInvite(clientId: number, accessId: number): Promise<ClientInvite> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/client/${clientId}/access/${accessId}/invite`, {
+    method: 'POST',
+  });
+  return handleResponse<ClientInvite>(response);
+}
+
+export async function setClientAccessBlocked(clientId: number, accessId: number, blocked: boolean): Promise<ClientAccess> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/client/${clientId}/access/${accessId}/${blocked ? 'block' : 'unblock'}`,
+    { method: 'POST' }
+  );
+  return handleResponse<ClientAccess>(response);
 }
 
 export async function downloadMonthlyReport(clientId: number, month: number, year: number): Promise<Blob> {
@@ -647,6 +710,10 @@ async function fetchAsClient(url: string): Promise<Response> {
 }
 
 /** What the signed-in client sees */
+/** What the given client sees, for the CP's own session */
+export const createPreviewApi = (clientId: number) =>
+  createPortalApi(`${API_BASE_URL}/client/${clientId}/portal-preview`, fetchWithAuth);
+
 export const portalApi = createPortalApi(`${API_BASE_URL}/portal`, fetchAsClient);
 
 export interface InviteDetails {
