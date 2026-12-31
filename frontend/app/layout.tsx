@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Montserrat } from "next/font/google";
 import "./globals.css";
-import { cn } from "@/lib/utils";
 
 import { AuthLayoutWrapper } from "@/components/auth-layout-wrapper";
 import { ClientErrorListener } from "@/components/client-error-listener";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const montserrat = Montserrat({
+  variable: "--font-montserrat",
   subsets: ["latin"],
 });
 
@@ -24,12 +23,9 @@ export default function RootLayout({
 }>) {
   return (
     // Browser translation rewrites text nodes that React controls and crashes the page
-    <html lang="pt-BR" translate="no">
+    <html lang="pt-BR" translate="no" className={montserrat.variable}>
       <body
-        className={cn(
-          "min-h-screen bg-background font-sans antialiased",
-          geistSans.className
-        )}>
+        className="min-h-screen bg-background font-sans antialiased">
         <ClientErrorListener />
         <AuthLayoutWrapper>{children}</AuthLayoutWrapper>
       </body>
