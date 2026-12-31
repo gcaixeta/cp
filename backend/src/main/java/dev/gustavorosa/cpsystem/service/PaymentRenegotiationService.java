@@ -35,7 +35,8 @@ public class PaymentRenegotiationService {
 
     /**
      * Replaces everything open in the contract: what is late, with late fee and interest up to today, plus what is
-     * still to fall due, at its original value. The new installments must add up to that balance.
+     * still to fall due, at its original value. The agreed total may differ from that
+     * balance; both are recorded.
      */
     @Transactional
     public List<PaymentResponse> renegotiate(Long paymentGroupId, RenegotiateRequest request) {
@@ -51,11 +52,12 @@ public class PaymentRenegotiationService {
         BigDecimal agreed = request.installments().stream()
                 .map(RenegotiateRequest.Installment::value)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal balance = open.stream().map(p -> p.amountDueOn(today)).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (agreed.compareTo(balance) != 0) {
+        if (agreed.compareTo(request.totalValue()) != 0) {
             throw new PaymentOperationException("A soma das parcelas (R$ " + format(agreed)
-                    + ") deve ser igual ao saldo devedor (R$ " + format(balance) + ").");
+                    + ") deve ser igual ao total do acordo (R$ " + format(request.totalValue()) + ").");
         }
+
+        BigDecimal balance = open.stream().map(p -> p.amountDueOn(today)).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         open.forEach(p -> boletoService.cancelBoletoOfPayment(p.getId()));
 
@@ -63,7 +65,8 @@ public class PaymentRenegotiationService {
         Renegotiation renegotiation = renegotiationRepository.save(Renegotiation.builder()
                 .paymentGroup(first.getPaymentGroup())
                 .agreementDate(today)
-                .totalValue(balance)
+                .balanceValue(balance)
+                .totalValue(agreed)
                 .reason(normalize(request.reason()))
                 .build());
         open.forEach(p -> {

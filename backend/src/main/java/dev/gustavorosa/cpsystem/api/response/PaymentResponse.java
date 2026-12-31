@@ -26,7 +26,10 @@ public record PaymentResponse(
         LocalDate expectedPaymentDate,
         LocalDate closedAt,
         String closedReason,
-        /** Date of the agreement that created this installment. */
-        LocalDate agreementDate
+        /** The agreement that replaced this installment or, if it was not replaced, the one that created it. */
+        Agreement agreement
 ) {
+    /** The difference between the total and the balance is the increase or discount agreed. */
+    public record Agreement(LocalDate date, BigDecimal balanceValue, BigDecimal totalValue) {
+    }
 }

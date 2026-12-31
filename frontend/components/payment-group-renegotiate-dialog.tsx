@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getServerErrorMessage, renegotiatePaymentGroup, type PaymentGroupListItem } from "@/lib/api"
@@ -29,6 +29,7 @@ const today = () => format(new Date(), "yyyy-MM-dd")
 const toCents = (value: string) => parseInt(value.replace(/\D/g, "") || "0", 10)
 
 const formSchema = z.object({
+  total: z.string().refine((value) => toCents(value) > 0, "Informe o total"),
   installments: z.array(z.object({
     dueDate: z.string().min(1, "Informe a data").refine((date) => !date || date >= today(), "Use hoje ou uma data futura"),
     value: z.string().refine((value) => toCents(value) > 0, "Informe o valor"),
@@ -57,21 +58,23 @@ interface PaymentGroupRenegotiateDialogProps {
 export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroupRenegotiateDialogProps) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const totalCents = Math.round(group.totalRemaining * 100)
+  const balanceCents = Math.round(group.totalRemaining * 100)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { installments: [], reason: "" },
+    defaultValues: { total: "", installments: [], reason: "" },
   })
   const { fields, replace } = useFieldArray({ control: form.control, name: "installments" })
   const installments = useWatch({ control: form.control, name: "installments" })
+  const totalCents = toCents(useWatch({ control: form.control, name: "total" }))
+  const differenceCents = totalCents - balanceCents
   const isSubmitting = form.formState.isSubmitting
   const missingCents = totalCents - installments.reduce((sum, i) => sum + toCents(i.value), 0)
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       setError(null)
-      form.reset({ installments: buildInstallments(1, totalCents, ""), reason: "" })
+      form.reset({ total: formatInputCurrency(String(balanceCents)), installments: buildInstallments(1, balanceCents, ""), reason: "" })
     }
     setOpen(next)
   }
@@ -80,10 +83,20 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
     replace(buildInstallments(Number(count), totalCents, form.getValues("installments.0.dueDate")))
   }
 
+  const handleTotalChange = (value: string) => {
+    const cents = toCents(value)
+    form.setValue("total", formatInputCurrency(String(cents)), { shouldValidate: form.formState.isSubmitted })
+    // Keeps the dates already chosen
+    buildInstallments(fields.length, cents, "").forEach((installment, index) => {
+      form.setValue(`installments.${index}.value`, installment.value)
+    })
+  }
+
   const onSubmit = async (values: FormValues) => {
     setError(null)
     try {
       await renegotiatePaymentGroup(group.id, {
+        totalValue: toCents(values.total) / 100,
         installments: values.installments.map((i) => ({ dueDate: i.dueDate, value: toCents(i.value) / 100 })),
         reason: values.reason.trim() || undefined,
       })
@@ -126,6 +139,25 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
                 <dd>{formatDisplayCurrency(group.totalRemaining)}</dd>
               </div>
             </dl>
+
+            <FormField
+              control={form.control}
+              name="total"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Total do acordo (R$)</FormLabel>
+                  <FormControl>
+                    <Input inputMode="numeric" {...field} onChange={(e) => handleTotalChange(e.target.value)} />
+                  </FormControl>
+                  <FormDescription>
+                    {differenceCents === 0
+                      ? "Igual ao saldo devedor. Altere para dar desconto ou acréscimo."
+                      : `${differenceCents > 0 ? "Acréscimo" : "Desconto"} de ${formatDisplayCurrency(Math.abs(differenceCents) / 100)} sobre o saldo devedor.`}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="installment-count">Como fica o acordo</Label>
@@ -196,8 +228,8 @@ export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroup
             {missingCents !== 0 && (
               <p className="text-sm text-destructive">
                 {missingCents > 0
-                  ? `Faltam ${formatDisplayCurrency(missingCents / 100)} para fechar o saldo devedor.`
-                  : `A soma passa ${formatDisplayCurrency(-missingCents / 100)} do saldo devedor.`}
+                  ? `Faltam ${formatDisplayCurrency(missingCents / 100)} para fechar o total do acordo.`
+                  : `A soma passa ${formatDisplayCurrency(-missingCents / 100)} do total do acordo.`}
               </p>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -142,7 +142,13 @@ public class Payment {
                 this.getExpectedPaymentDate(),
                 this.getClosedAt(),
                 this.getClosedReason(),
-                this.getCreatedByRenegotiation() == null ? null : this.getCreatedByRenegotiation().getAgreementDate()
+                agreement()
         );
+    }
+
+    private PaymentResponse.Agreement agreement() {
+        Renegotiation renegotiation = closedByRenegotiation != null ? closedByRenegotiation : createdByRenegotiation;
+        return renegotiation == null ? null : new PaymentResponse.Agreement(
+                renegotiation.getAgreementDate(), renegotiation.getBalanceValue(), renegotiation.getTotalValue());
     }
 }

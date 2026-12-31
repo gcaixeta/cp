@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -74,7 +75,8 @@ class PaymentRenegotiationServiceTest {
         for (int i = 0; i < values.length; i++) {
             installments.add(new Installment(TODAY.plusMonths(i), new BigDecimal(values[i])));
         }
-        return new RenegotiateRequest(installments, " combinado por telefone ");
+        BigDecimal total = installments.stream().map(Installment::value).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new RenegotiateRequest(total, installments, " combinado por telefone ");
     }
 
     @Test
@@ -94,24 +96,40 @@ class PaymentRenegotiationServiceTest {
         assertEquals(PaymentStatus.RENEGOTIATED, future.getPaymentStatus());
         assertNull(future.getOverdueValue());
         assertSame(late.getClosedByRenegotiation(), future.getClosedByRenegotiation());
+        assertEquals(new BigDecimal("202.00"), late.getClosedByRenegotiation().getBalanceValue());
         assertEquals(new BigDecimal("202.00"), late.getClosedByRenegotiation().getTotalValue());
 
         assertEquals(List.of(1, 2, 3), created.stream().map(PaymentResponse::installmentNumber).toList());
         assertTrue(created.stream().allMatch(p -> p.totalInstallments() == 3
-                && p.paymentStatus() == PaymentStatus.PENDING && TODAY.equals(p.agreementDate())));
+                && p.paymentStatus() == PaymentStatus.PENDING && TODAY.equals(p.agreement().date())));
         verify(boletoService, never()).cancelBoletoOfPayment(1L);
         verify(boletoService).cancelBoletoOfPayment(2L);
         verify(boletoService).cancelBoletoOfPayment(3L);
     }
 
-    @Test
-    void renegotiate_shouldRefuse_whenSumDiffersFromBalance() {
+    @ParameterizedTest
+    @ValueSource(strings = {"180.00", "250.00"})
+    void renegotiate_shouldAcceptTotalDifferentFromBalance_andRecordBoth(String total) {
         List<Payment> contract = contract();
 
-        PaymentOperationException e = assertThrows(PaymentOperationException.class,
-                () -> service.renegotiate(20L, split("102.00")));
+        List<PaymentResponse> created = service.renegotiate(20L, split(total));
 
-        assertTrue(e.getMessage().contains("202,00"));
+        assertEquals(new BigDecimal(total), created.get(0).originalValue());
+        assertEquals(new BigDecimal("202.00"), created.get(0).agreement().balanceValue());
+        assertEquals(new BigDecimal(total), created.get(0).agreement().totalValue());
+        assertEquals(created.get(0).agreement(), contract.get(1).toResponse().agreement());
+    }
+
+    @Test
+    void renegotiate_shouldRefuse_whenInstallmentsDoNotAddUpToTheAgreedTotal() {
+        List<Payment> contract = contract();
+        var request = new RenegotiateRequest(new BigDecimal("180.00"),
+                List.of(new Installment(TODAY, new BigDecimal("18.00"))), null);
+
+        PaymentOperationException e = assertThrows(PaymentOperationException.class,
+                () -> service.renegotiate(20L, request));
+
+        assertTrue(e.getMessage().contains("180,00"));
         assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
         verifyNoInteractions(boletoService);
     }
@@ -119,7 +137,7 @@ class PaymentRenegotiationServiceTest {
     @Test
     void renegotiate_shouldRefuse_whenNewDueDateIsPast() {
         contract();
-        var request = new RenegotiateRequest(
+        var request = new RenegotiateRequest(new BigDecimal("202.00"),
                 List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null);
 
         assertThrows(PaymentOperationException.class, () -> service.renegotiate(20L, request));

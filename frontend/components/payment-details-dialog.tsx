@@ -54,6 +54,12 @@ interface PaymentDetailsDialogProps {
   onSuccess: () => void
 }
 
+const describeDifference = (balance: number, total: number) => {
+  const cents = Math.round((total - balance) * 100)
+  if (cents === 0) return ""
+  return ` (${cents > 0 ? "acréscimo" : "desconto"} de ${formatDisplayCurrency(Math.abs(cents) / 100)})`
+}
+
 const formSchema = z.object({
   originalValue: z.string().min(1, "Valor é obrigatório"),
   dueDate: z.date(),
@@ -243,6 +249,15 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
                 {payment.paymentStatus === "RENEGOTIATED" ? "Renegociada" : "Cancelada"}
                 {payment.closedAt && ` em ${format(parse(payment.closedAt, "yyyy-MM-dd", new Date()), "dd/MM/yyyy")}`}
                 {payment.closedReason && `: ${payment.closedReason}`}
+              </p>
+            )}
+
+            {payment.agreement && (
+              <p className="rounded-md border bg-muted/50 p-3 text-sm">
+                Acordo de {format(parse(payment.agreement.date, "yyyy-MM-dd", new Date()), "dd/MM/yyyy")}:
+                {" "}saldo de {formatDisplayCurrency(payment.agreement.balanceValue)}, total acordado de
+                {" "}{formatDisplayCurrency(payment.agreement.totalValue)}
+                {describeDifference(payment.agreement.balanceValue, payment.agreement.totalValue)}.
               </p>
             )}
 

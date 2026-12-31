@@ -301,7 +301,7 @@ Quando o vencimento cai em fim de semana ou feriado, a parcela pode ser paga at�
 A renegociação vale para o contrato inteiro. O saldo devedor soma as parcelas atrasadas, com multa e juros até o dia, e as que ainda vão vencer, pelo valor original. O acordo troca todas elas por novas parcelas, numeradas de novo.
 
 - Cada acordo é um registro em `renegotiations`. As parcelas antigas viram `RENEGOTIATED` e apontam para ele em `closed_by_renegotiation`; as novas, em `created_by_renegotiation`.
-- A soma das novas parcelas deve ser igual ao saldo devedor. Se uma delas atrasar, multa e juros incidem sobre o valor dela.
+- O total do acordo pode ser maior ou menor que o saldo devedor. `renegotiations` guarda os dois (`balance_value` e `total_value`), e as novas parcelas somam o total. Se uma delas atrasar, multa e juros incidem sobre o valor dela.
 - Boletos emitidos pelo sistema são cancelados antes no banco. Se o banco recusar, nenhuma parcela muda.
 - Desfazer o acordo exclui as novas parcelas e devolve as antigas à cobrança. Só é possível enquanto as novas estiverem todas em aberto.
 - Cancelar um contrato cancela as parcelas a vencer. As pagas ficam no histórico, e as atrasadas continuam em cobrança. Excluir continua apagando tudo.

@@ -41,8 +41,8 @@ export interface PaymentResponse {
   expectedPaymentDate: string | null;
   closedAt: string | null;
   closedReason: string | null;
-  /** Date of the agreement that created this installment */
-  agreementDate: string | null;
+  /** The agreement that replaced this installment or, if it was not replaced, the one that created it */
+  agreement: { date: string; balanceValue: number; totalValue: number } | null;
 }
 
 export interface GroupedPaymentResponse {
@@ -188,8 +188,9 @@ export async function revertPaymentToPending(paymentId: number): Promise<void> {
   return handleResponse<void>(response);
 }
 
-/** Replaces everything open in the contract. The installments must add up to `totalRemaining`. */
+/** Replaces everything open in the contract. `totalValue` may differ from `totalRemaining`, but the installments must add up to it. */
 export async function renegotiatePaymentGroup(id: number, data: {
+  totalValue: number;
   installments: { dueDate: string; value: number }[];
   reason?: string;
 }): Promise<PaymentResponse[]> {

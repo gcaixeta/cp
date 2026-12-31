@@ -27,6 +27,11 @@ public class Renegotiation {
     @Column(name = "agreement_date", nullable = false)
     private LocalDate agreementDate;
 
+    /** What was owed on the day, late fee and interest included. */
+    @Column(name = "balance_value", nullable = false)
+    private BigDecimal balanceValue;
+
+    /** What was agreed; may be more or less than the balance. */
     @Column(name = "total_value", nullable = false)
     private BigDecimal totalValue;
 

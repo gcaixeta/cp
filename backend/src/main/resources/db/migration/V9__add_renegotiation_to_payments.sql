@@ -3,6 +3,8 @@ CREATE TABLE renegotiations (
     id BIGSERIAL PRIMARY KEY,
     payment_group BIGINT NOT NULL,
     agreement_date DATE NOT NULL,
+    -- O total acordado pode ser maior ou menor que o saldo devedor do dia.
+    balance_value DECIMAL(12,2) NOT NULL,
     total_value DECIMAL(12,2) NOT NULL,
     reason VARCHAR(400),
 
