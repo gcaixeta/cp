@@ -39,7 +39,8 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 | `GET` | `/v1/payment-group` | Lista. Filtro: `clientId` |
 | `POST` | `/v1/payment-group` | Cria o contrato e as parcelas. Com `generateBoletos: true`, gera os boletos |
 | `PUT` | `/v1/payment-group/{id}` | Atualiza `payerName`, `payerPhone` ou `observation` |
-| `POST` | `/v1/payment-group/{id}/cancel` | Cancela as parcelas em aberto e mantém o histórico. Opcional: `reason` |
+| `POST` | `/v1/payment-group/{id}/renegotiate` | Substitui todas as parcelas em aberto por `installments` (`dueDate`, `value`), que devem somar o `totalRemaining`. Opcional: `reason` |
+| `POST` | `/v1/payment-group/{id}/cancel` | Cancela as parcelas a vencer. Mantém as pagas e as atrasadas. Opcional: `reason` |
 | `DELETE` | `/v1/payment-group/{id}` | Cancela no banco os boletos em aberto e exclui o contrato e as parcelas |
 
 ## Parcelas
@@ -49,9 +50,8 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 | `GET` | `/v1/payment` | Parcelas do mês, com os atrasos do mesmo contrato agrupados. Filtros: `clientId`, `status`, `month`, `year`. `status=PAID` inclui as pagas com atraso |
 | `GET` | `/v1/payment/all` | Todas, sem filtro |
 | `PUT` | `/v1/payment/{id}` | Corrige valor, datas ou observação, e registra a previsão em `expectedPaymentDate` (`clearExpectedPaymentDate: true` apaga) |
-| `POST` | `/v1/payment/{id}/renegotiate` | Substitui a parcela por `installments` (`dueDate`, `value`), que devem somar o `amountDue`. Opcional: `reason` |
 | `POST` | `/v1/payment/{id}/cancel` | Cancela a parcela e mantém o histórico. Opcional: `reason` |
-| `POST` | `/v1/payment/{id}/reopen` | Desfaz o cancelamento, ou a renegociação cujas parcelas estão todas em aberto |
+| `POST` | `/v1/payment/{id}/reopen` | Desfaz o cancelamento da parcela ou, se foi renegociada, o acordo inteiro, enquanto as parcelas dele estiverem em aberto |
 | `PATCH` | `/v1/payment/{id}/mark-as-paid` | Marca como paga hoje |
 | `PATCH` | `/v1/payment/{id}/revert-to-pending` | Desfaz o pagamento |
 

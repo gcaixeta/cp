@@ -7,8 +7,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-/** One installment changes the date; two or more split the payment. */
-public record RenegotiatePaymentRequest(
+/** The new installments of the whole open balance of a contract. */
+public record RenegotiateRequest(
     @NotEmpty(message = "installments must not be empty.")
     @Size(max = 60, message = "installments must have at most 60 items.")
     List<@NotNull(message = "installment must not be null.") @Valid Installment> installments,

@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button"
 import { Ban, Plus, ClipboardList, Trash2 } from "lucide-react"
 import { CancelDialog } from "@/components/cancel-dialog"
 import { PaymentGroupEditDialog } from "@/components/payment-group-edit-dialog"
+import { PaymentGroupRenegotiateDialog } from "@/components/payment-group-renegotiate-dialog"
 import { fetchClients, fetchPaymentGroups, cancelPaymentGroup, deletePaymentGroup, getServerErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
 import { formatDisplayCurrency } from "@/lib/format"
 
@@ -77,7 +78,7 @@ export default function PaymentGroupsPage() {
   const getProgressBadge = ({ paidInstallments: paid, totalInstallments: total, canceled }: PaymentGroupListItem) => {
     const baseBadgeClass = "whitespace-nowrap px-2 py-0.5 text-xs font-semibold"
     if (canceled) {
-      return <Badge variant="outline" className={baseBadgeClass}>{paid > 0 ? "Encerrado" : "Cancelado"}</Badge>
+      return <Badge variant="outline" className={baseBadgeClass}>Cancelado</Badge>
     }
     if (paid === total) {
       return <Badge className={`${baseBadgeClass} bg-green-500 hover:bg-green-600`}>Concluído</Badge>
@@ -131,11 +132,11 @@ export default function PaymentGroupsPage() {
                   <col className="w-[12%]" />
                   <col className="w-[12%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[11%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[9%]" />
+                  <col className="w-[12%]" />
                 </colgroup>
                 <TableHeader>
                   <TableRow>
@@ -192,6 +193,9 @@ export default function PaymentGroupsPage() {
                           <div className="flex items-center justify-end">
                             <PaymentGroupEditDialog group={group} onSuccess={loadGroups} />
                             {group.openInstallments > 0 && (
+                              <PaymentGroupRenegotiateDialog group={group} onSuccess={loadGroups} />
+                            )}
+                            {group.futureInstallments > 0 && (
                               <CancelDialog
                                 trigger={
                                   <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="Cancelar contrato">
@@ -199,7 +203,7 @@ export default function PaymentGroupsPage() {
                                   </Button>
                                 }
                                 title="Cancelar contrato"
-                                description={`As ${group.openInstallments} parcelas em aberto deixam de ser cobradas. As já pagas e o histórico continuam no sistema.`}
+                                description={`Parcelas a vencer que serão canceladas: ${group.futureInstallments}. As já pagas continuam no histórico, e as atrasadas continuam sendo cobradas.`}
                                 onConfirm={(reason) => cancelPaymentGroup(group.id, reason)}
                                 onSuccess={loadGroups}
                               />

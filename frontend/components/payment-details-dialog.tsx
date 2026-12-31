@@ -45,7 +45,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { CancelDialog } from "@/components/cancel-dialog"
-import { PaymentRenegotiateDialog } from "@/components/payment-renegotiate-dialog"
 import { cancelPayment, getServerErrorMessage, reopenPayment, revertPaymentToPending, updatePayment, type PaymentResponse } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { formatInputCurrency, formatDisplayPhone, formatDisplayCurrency } from "@/lib/format"
@@ -390,8 +389,6 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
         <DialogFooter className="flex justify-between sm:justify-between">
           <div className="flex gap-2">
             {isOpen && (
-              <>
-                <PaymentRenegotiateDialog payment={payment} onSuccess={handleChanged} />
                 <CancelDialog
                   trigger={<Button type="button" variant="outline" className="text-destructive">Cancelar parcela</Button>}
                   title="Cancelar parcela"
@@ -399,28 +396,27 @@ export function PaymentDetailsDialog({ payment, onSuccess }: PaymentDetailsDialo
                   onConfirm={async (reason) => { await cancelPayment(payment.id, reason) }}
                   onSuccess={handleChanged}
                 />
-              </>
             )}
             {isClosed && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button type="button" variant="outline" disabled={isReverting}>
                     {isReverting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    Reabrir parcela
+                    {payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo" : "Reabrir parcela"}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Reabrir parcela?</AlertDialogTitle>
+                    <AlertDialogTitle>{payment.paymentStatus === "RENEGOTIATED" ? "Desfazer acordo?" : "Reabrir parcela?"}</AlertDialogTitle>
                     <AlertDialogDescription>
                       {payment.paymentStatus === "RENEGOTIATED"
-                        ? "O acordo é desfeito: as parcelas criadas por ele são excluídas, e a original volta a ser cobrada."
+                        ? "O acordo inteiro é desfeito: as parcelas criadas por ele são excluídas, e todas as que ele substituiu voltam a ser cobradas."
                         : "A parcela volta a ser cobrada."}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Voltar</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleReopen}>Reabrir</AlertDialogAction>
+                    <AlertDialogAction onClick={handleReopen}>Confirmar</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

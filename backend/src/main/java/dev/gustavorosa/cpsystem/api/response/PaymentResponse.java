@@ -26,8 +26,7 @@ public record PaymentResponse(
         LocalDate expectedPaymentDate,
         LocalDate closedAt,
         String closedReason,
-        RenegotiationOrigin renegotiatedFrom
+        /** Date of the agreement that created this installment. */
+        LocalDate agreementDate
 ) {
-    public record RenegotiationOrigin(Long id, LocalDate dueDate, BigDecimal originalValue) {
-    }
 }

@@ -1,7 +1,6 @@
 package dev.gustavorosa.cpsystem.api.controller;
 
 import dev.gustavorosa.cpsystem.api.request.CancelRequest;
-import dev.gustavorosa.cpsystem.api.request.RenegotiatePaymentRequest;
 import dev.gustavorosa.cpsystem.api.request.UpdatePaymentRequest;
 import dev.gustavorosa.cpsystem.api.response.GroupedPaymentResponse;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
@@ -49,14 +48,6 @@ public class PaymentController {
         PaymentResponse updatedPayment = paymentService.updatePayment(id, request);
         log.info("[Exit - PaymentController.updatePayment] - Payment updated successfully: {}", updatedPayment);
         return updatedPayment;
-    }
-
-    @PostMapping("/{id}/renegotiate")
-    public List<PaymentResponse> renegotiate(@PathVariable Long id, @Valid @RequestBody RenegotiatePaymentRequest request) {
-        log.info("[Entry - PaymentController.renegotiate] - Renegotiating payment {}: {}", id, request);
-        List<PaymentResponse> installments = renegotiationService.renegotiate(id, request);
-        log.info("[Exit - PaymentController.renegotiate] - Payment {} replaced by {} installments", id, installments.size());
-        return installments;
     }
 
     @PostMapping("/{id}/cancel")

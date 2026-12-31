@@ -1,7 +1,7 @@
 package dev.gustavorosa.cpsystem.service;
 
-import dev.gustavorosa.cpsystem.api.request.RenegotiatePaymentRequest;
-import dev.gustavorosa.cpsystem.api.request.RenegotiatePaymentRequest.Installment;
+import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest;
+import dev.gustavorosa.cpsystem.api.request.RenegotiateRequest.Installment;
 import dev.gustavorosa.cpsystem.api.response.PaymentResponse;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
@@ -10,7 +10,9 @@ import dev.gustavorosa.cpsystem.model.Client;
 import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.model.PaymentGroup;
 import dev.gustavorosa.cpsystem.model.PaymentStatus;
+import dev.gustavorosa.cpsystem.model.Renegotiation;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
+import dev.gustavorosa.cpsystem.repository.RenegotiationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,12 +32,14 @@ class PaymentRenegotiationServiceTest {
     private static final LocalDate TODAY = LocalDate.now();
 
     private final PaymentRepository repository = mock(PaymentRepository.class);
+    private final RenegotiationRepository renegotiations = mock(RenegotiationRepository.class);
     private final BoletoService boletoService = mock(BoletoService.class);
-    private final PaymentRenegotiationService service = new PaymentRenegotiationService(repository, boletoService);
+    private final PaymentRenegotiationService service = new PaymentRenegotiationService(repository, renegotiations, boletoService);
 
     @BeforeEach
     void setUp() {
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(renegotiations.save(any())).thenAnswer(i -> i.getArgument(0));
         when(repository.saveAll(anyList())).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -55,95 +59,111 @@ class PaymentRenegotiationServiceTest {
         return payment;
     }
 
-    private Payment overdue() {
-        return payment(1L, PaymentStatus.OVERDUE, TODAY.minusDays(15));
+    /** Uma paga, uma atrasada (deve 102,00) e uma a vencer (100,00): saldo de 202,00. */
+    private List<Payment> contract() {
+        List<Payment> payments = List.of(
+                payment(1L, PaymentStatus.PAID, TODAY.minusDays(45)),
+                payment(2L, PaymentStatus.OVERDUE, TODAY.minusDays(15)),
+                payment(3L, PaymentStatus.PENDING, TODAY.plusDays(15)));
+        when(repository.findByPaymentGroupId(20L)).thenReturn(payments);
+        return payments;
     }
 
-    private static RenegotiatePaymentRequest split(String... values) {
+    private static RenegotiateRequest split(String... values) {
         List<Installment> installments = new java.util.ArrayList<>();
         for (int i = 0; i < values.length; i++) {
             installments.add(new Installment(TODAY.plusMonths(i), new BigDecimal(values[i])));
         }
-        return new RenegotiatePaymentRequest(installments, " combinado por telefone ");
+        return new RenegotiateRequest(installments, " combinado por telefone ");
     }
 
     @Test
-    void renegotiate_shouldSplitAmountWithLateFee_andKeepOriginal() {
-        Payment original = overdue();
+    void renegotiate_shouldReplaceWholeBalance_andKeepHistory() {
+        List<Payment> contract = contract();
 
-        List<PaymentResponse> created = service.renegotiate(1L, split("60.00", "42.00"));
+        List<PaymentResponse> created = service.renegotiate(20L, split("100.00", "52.00", "50.00"));
 
-        assertEquals(PaymentStatus.RENEGOTIATED, original.getPaymentStatus());
-        assertEquals(new BigDecimal("100.00"), original.getOriginalValue());
-        assertEquals(TODAY.minusDays(15), original.getDueDate());
-        assertEquals(new BigDecimal("102.00"), original.getOverdueValue());
-        assertEquals(TODAY, original.getClosedAt());
-        assertEquals("combinado por telefone", original.getClosedReason());
+        assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
+        Payment late = contract.get(1);
+        assertEquals(PaymentStatus.RENEGOTIATED, late.getPaymentStatus());
+        assertEquals(new BigDecimal("100.00"), late.getOriginalValue());
+        assertEquals(new BigDecimal("102.00"), late.getOverdueValue());
+        assertEquals(TODAY, late.getClosedAt());
+        assertEquals("combinado por telefone", late.getClosedReason());
+        Payment future = contract.get(2);
+        assertEquals(PaymentStatus.RENEGOTIATED, future.getPaymentStatus());
+        assertNull(future.getOverdueValue());
+        assertSame(late.getClosedByRenegotiation(), future.getClosedByRenegotiation());
+        assertEquals(new BigDecimal("202.00"), late.getClosedByRenegotiation().getTotalValue());
 
-        assertEquals(2, created.size());
-        assertEquals(new BigDecimal("60.00"), created.get(0).originalValue());
-        assertEquals(TODAY.plusMonths(1), created.get(1).dueDate());
-        assertTrue(created.stream().allMatch(p -> p.paymentStatus() == PaymentStatus.PENDING));
-        assertTrue(created.stream().allMatch(p -> p.installmentNumber() == 3 && p.renegotiatedFrom().id() == 1L));
-        verify(boletoService).cancelBoletoOfPayment(1L);
+        assertEquals(List.of(1, 2, 3), created.stream().map(PaymentResponse::installmentNumber).toList());
+        assertTrue(created.stream().allMatch(p -> p.totalInstallments() == 3
+                && p.paymentStatus() == PaymentStatus.PENDING && TODAY.equals(p.agreementDate())));
+        verify(boletoService, never()).cancelBoletoOfPayment(1L);
+        verify(boletoService).cancelBoletoOfPayment(2L);
+        verify(boletoService).cancelBoletoOfPayment(3L);
     }
 
     @Test
-    void renegotiate_shouldRefuse_whenSumDiffersFromAmountDue() {
-        Payment original = overdue();
+    void renegotiate_shouldRefuse_whenSumDiffersFromBalance() {
+        List<Payment> contract = contract();
 
         PaymentOperationException e = assertThrows(PaymentOperationException.class,
-                () -> service.renegotiate(1L, split("100.00")));
+                () -> service.renegotiate(20L, split("102.00")));
 
-        assertTrue(e.getMessage().contains("102,00"));
-        assertEquals(PaymentStatus.OVERDUE, original.getPaymentStatus());
+        assertTrue(e.getMessage().contains("202,00"));
+        assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
         verifyNoInteractions(boletoService);
     }
 
     @Test
     void renegotiate_shouldRefuse_whenNewDueDateIsPast() {
-        overdue();
-        var request = new RenegotiatePaymentRequest(
-                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("102.00"))), null);
+        contract();
+        var request = new RenegotiateRequest(
+                List.of(new Installment(TODAY.minusDays(1), new BigDecimal("202.00"))), null);
 
-        assertThrows(PaymentOperationException.class, () -> service.renegotiate(1L, request));
+        assertThrows(PaymentOperationException.class, () -> service.renegotiate(20L, request));
+    }
+
+    @Test
+    void renegotiate_shouldRefuse_whenNothingIsOpen() {
+        when(repository.findByPaymentGroupId(20L)).thenReturn(List.of());
+
+        assertThrows(PaymentOperationException.class, () -> service.renegotiate(20L, split("100.00")));
     }
 
     @Test
     void renegotiate_shouldChangeNothing_whenBankRefusesToCancelBoleto() {
-        Payment original = overdue();
-        doThrow(new BoletoCancellationException("banco")).when(boletoService).cancelBoletoOfPayment(1L);
+        List<Payment> contract = contract();
+        doThrow(new BoletoCancellationException("banco")).when(boletoService).cancelBoletoOfPayment(3L);
 
-        assertThrows(BoletoCancellationException.class, () -> service.renegotiate(1L, split("102.00")));
+        assertThrows(BoletoCancellationException.class, () -> service.renegotiate(20L, split("202.00")));
 
-        assertEquals(PaymentStatus.OVERDUE, original.getPaymentStatus());
-        verify(repository, never()).save(any());
+        assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
         verify(repository, never()).saveAll(anyList());
+        verifyNoInteractions(renegotiations);
     }
 
     @ParameterizedTest
     @EnumSource(value = PaymentStatus.class, names = {"PAID", "PAID_LATE", "CANCELED", "RENEGOTIATED"})
-    void renegotiateAndCancel_shouldRefuse_whenNotOpen(PaymentStatus status) {
+    void cancel_shouldRefuse_whenNotOpen(PaymentStatus status) {
         payment(1L, status, TODAY);
 
-        assertThrows(PaymentOperationException.class, () -> service.renegotiate(1L, split("100.00")));
         assertThrows(PaymentOperationException.class, () -> service.cancel(1L, null));
     }
 
     @Test
-    void cancelPaymentGroup_shouldCancelOnlyOpenPayments() {
-        Payment paid = payment(1L, PaymentStatus.PAID, TODAY.minusDays(40));
-        Payment late = payment(2L, PaymentStatus.OVERDUE, TODAY.minusDays(15));
-        Payment pending = payment(3L, PaymentStatus.PENDING, TODAY.plusDays(20));
-        when(repository.findByPaymentGroupId(20L)).thenReturn(List.of(paid, late, pending));
+    void cancelPaymentGroup_shouldCancelOnlyFuturePayments() {
+        List<Payment> contract = contract();
 
         service.cancelPaymentGroup(20L, "desistiu");
 
-        assertEquals(PaymentStatus.PAID, paid.getPaymentStatus());
-        assertEquals(PaymentStatus.CANCELED, late.getPaymentStatus());
-        assertEquals(PaymentStatus.CANCELED, pending.getPaymentStatus());
-        assertEquals("desistiu", pending.getClosedReason());
-        verify(boletoService, never()).cancelBoletoOfPayment(1L);
+        assertEquals(PaymentStatus.PAID, contract.get(0).getPaymentStatus());
+        assertEquals(PaymentStatus.OVERDUE, contract.get(1).getPaymentStatus());
+        assertEquals(PaymentStatus.CANCELED, contract.get(2).getPaymentStatus());
+        assertEquals("desistiu", contract.get(2).getClosedReason());
+        verify(boletoService).cancelBoletoOfPayment(3L);
+        verifyNoMoreInteractions(boletoService);
     }
 
     @Test
@@ -160,29 +180,41 @@ class PaymentRenegotiationServiceTest {
         assertNull(payment.getClosedReason());
     }
 
+    /** Parcelas 1 e 2 trocadas por um acordo; devolve as do acordo, com a situação dada na primeira. */
+    private List<Payment> agreement(PaymentStatus firstStatus) {
+        Renegotiation renegotiation = Renegotiation.builder().id(7L).build();
+        List<Payment> replaced = List.of(
+                payment(1L, PaymentStatus.RENEGOTIATED, TODAY.minusDays(15)),
+                payment(2L, PaymentStatus.RENEGOTIATED, TODAY.plusDays(15)));
+        replaced.forEach(p -> p.setClosedByRenegotiation(renegotiation));
+        List<Payment> created = List.of(
+                payment(3L, firstStatus, TODAY), payment(4L, PaymentStatus.PENDING, TODAY.plusDays(30)));
+        when(repository.findByClosedByRenegotiationId(7L)).thenReturn(replaced);
+        when(repository.findByCreatedByRenegotiationId(7L)).thenReturn(created);
+        return created;
+    }
+
     @Test
-    void reopen_shouldUndoRenegotiation_removingItsInstallments() {
-        Payment original = payment(1L, PaymentStatus.RENEGOTIATED, TODAY.minusDays(15));
-        List<Payment> installments = List.of(payment(2L, PaymentStatus.PENDING, TODAY));
-        when(repository.findByRenegotiatedFromId(1L)).thenReturn(installments);
+    void reopen_shouldUndoWholeAgreement() {
+        List<Payment> created = agreement(PaymentStatus.PENDING);
 
         service.reopen(1L);
 
-        assertEquals(PaymentStatus.OVERDUE, original.getPaymentStatus());
-        verify(boletoService).cancelBoletoOfPayment(2L);
-        verify(repository).deleteAll(installments);
+        assertEquals(PaymentStatus.OVERDUE, repository.findById(1L).orElseThrow().getPaymentStatus());
+        assertEquals(PaymentStatus.PENDING, repository.findById(2L).orElseThrow().getPaymentStatus());
+        assertNull(repository.findById(2L).orElseThrow().getClosedByRenegotiation());
+        verify(boletoService).cancelBoletoOfPayment(3L);
+        verify(repository).deleteAll(created);
+        verify(renegotiations).delete(any());
     }
 
     @Test
     void reopen_shouldRefuse_whenAnInstallmentWasPaid() {
-        Payment original = payment(1L, PaymentStatus.RENEGOTIATED, TODAY.minusDays(15));
-        List<Payment> installments = List.of(
-                payment(2L, PaymentStatus.PAID, TODAY), payment(3L, PaymentStatus.PENDING, TODAY.plusDays(20)));
-        when(repository.findByRenegotiatedFromId(1L)).thenReturn(installments);
+        agreement(PaymentStatus.PAID);
 
         assertThrows(PaymentOperationException.class, () -> service.reopen(1L));
 
-        assertEquals(PaymentStatus.RENEGOTIATED, original.getPaymentStatus());
+        assertEquals(PaymentStatus.RENEGOTIATED, repository.findById(1L).orElseThrow().getPaymentStatus());
         verify(repository, never()).deleteAll(anyList());
     }
 }

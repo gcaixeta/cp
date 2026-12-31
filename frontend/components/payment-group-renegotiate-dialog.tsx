@@ -5,7 +5,7 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { addMonths, format } from "date-fns"
 import * as z from "zod"
-import { Loader2 } from "lucide-react"
+import { Handshake, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -20,10 +20,10 @@ import {
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { getServerErrorMessage, renegotiatePayment, type PaymentResponse } from "@/lib/api"
+import { getServerErrorMessage, renegotiatePaymentGroup, type PaymentGroupListItem } from "@/lib/api"
 import { formatDisplayCurrency, formatInputCurrency } from "@/lib/format"
 
-const MAX_INSTALLMENTS = 24
+const MAX_INSTALLMENTS = 60
 
 const today = () => format(new Date(), "yyyy-MM-dd")
 const toCents = (value: string) => parseInt(value.replace(/\D/g, "") || "0", 10)
@@ -49,15 +49,15 @@ function buildInstallments(count: number, totalCents: number, firstDate: string)
   }))
 }
 
-interface PaymentRenegotiateDialogProps {
-  payment: PaymentResponse
+interface PaymentGroupRenegotiateDialogProps {
+  group: PaymentGroupListItem
   onSuccess: () => void
 }
 
-export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegotiateDialogProps) {
+export function PaymentGroupRenegotiateDialog({ group, onSuccess }: PaymentGroupRenegotiateDialogProps) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const totalCents = Math.round((payment.amountDue ?? 0) * 100)
+  const totalCents = Math.round(group.totalRemaining * 100)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -83,14 +83,14 @@ export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegoti
   const onSubmit = async (values: FormValues) => {
     setError(null)
     try {
-      await renegotiatePayment(payment.id, {
+      await renegotiatePaymentGroup(group.id, {
         installments: values.installments.map((i) => ({ dueDate: i.dueDate, value: toCents(i.value) / 100 })),
         reason: values.reason.trim() || undefined,
       })
       setOpen(false)
       onSuccess()
     } catch (e) {
-      console.error("Failed to renegotiate payment:", e)
+      console.error("Failed to renegotiate contract:", e)
       setError(getServerErrorMessage(e, "Erro ao renegociar. Por favor, tente novamente."))
     }
   }
@@ -98,18 +98,35 @@ export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegoti
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">Renegociar</Button>
+        <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="Renegociar contrato">
+          <Handshake className="h-4 w-4" />
+        </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Renegociar parcela</DialogTitle>
+          <DialogTitle>Renegociar contrato</DialogTitle>
           <DialogDescription>
-            Valor devido hoje, com multa e juros: <strong>{formatDisplayCurrency(totalCents / 100)}</strong>.
-            A parcela original fica no histórico como renegociada.
+            O acordo substitui todas as parcelas em aberto de {group.payerName ?? "este contrato"}. As antigas ficam no
+            histórico como renegociadas.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <dl className="space-y-1 rounded-md border bg-muted/50 p-3 text-sm">
+              <div className="flex justify-between">
+                <dt>Devido hoje, com multa e juros</dt>
+                <dd>{formatDisplayCurrency(group.totalOverdue)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt>A vencer</dt>
+                <dd>{formatDisplayCurrency(group.totalRemaining - group.totalOverdue)}</dd>
+              </div>
+              <div className="flex justify-between font-semibold">
+                <dt>Saldo devedor</dt>
+                <dd>{formatDisplayCurrency(group.totalRemaining)}</dd>
+              </div>
+            </dl>
+
             <div className="space-y-2">
               <Label htmlFor="installment-count">Como fica o acordo</Label>
               <Select value={String(fields.length || 1)} onValueChange={handleCountChange}>
@@ -119,7 +136,7 @@ export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegoti
                 <SelectContent>
                   {Array.from({ length: MAX_INSTALLMENTS }, (_, i) => i + 1).map((n) => (
                     <SelectItem key={n} value={String(n)}>
-                      {n === 1 ? "Só mudar a data" : `Dividir em ${n} parcelas`}
+                      {n === 1 ? "Parcela única" : `${n} parcelas`}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -179,8 +196,8 @@ export function PaymentRenegotiateDialog({ payment, onSuccess }: PaymentRenegoti
             {missingCents !== 0 && (
               <p className="text-sm text-destructive">
                 {missingCents > 0
-                  ? `Faltam ${formatDisplayCurrency(missingCents / 100)} para fechar o valor devido.`
-                  : `A soma passa ${formatDisplayCurrency(-missingCents / 100)} do valor devido.`}
+                  ? `Faltam ${formatDisplayCurrency(missingCents / 100)} para fechar o saldo devedor.`
+                  : `A soma passa ${formatDisplayCurrency(-missingCents / 100)} do saldo devedor.`}
               </p>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

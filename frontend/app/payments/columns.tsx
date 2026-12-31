@@ -111,9 +111,9 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
               até {formatDate(row.original.effectiveDueDate)}
             </div>
           )}
-          {row.original.renegotiatedFrom && (
+          {row.original.agreementDate && (
             <div className="text-xs text-muted-foreground">
-              acordo da parcela de {formatDate(row.original.renegotiatedFrom.dueDate)}
+              acordo de {formatDate(row.original.agreementDate)}
             </div>
           )}
           {row.original.amountDue !== null && row.original.expectedPaymentDate && (

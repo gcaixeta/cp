@@ -24,7 +24,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByPaymentGroupId(Long paymentGroupId);
 
-    List<Payment> findByRenegotiatedFromId(Long paymentId);
+    List<Payment> findByCreatedByRenegotiationId(Long renegotiationId);
+
+    List<Payment> findByClosedByRenegotiationId(Long renegotiationId);
 
     /** The PAID filter means "received", so it also brings the payments received late. */
     @Query(value = "SELECT * FROM payments p WHERE (CAST(:clientId AS TEXT) IS NULL OR p.client_id = :clientId) " +

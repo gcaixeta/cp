@@ -41,7 +41,8 @@ export interface PaymentResponse {
   expectedPaymentDate: string | null;
   closedAt: string | null;
   closedReason: string | null;
-  renegotiatedFrom: { id: number; dueDate: string; originalValue: number } | null;
+  /** Date of the agreement that created this installment */
+  agreementDate: string | null;
 }
 
 export interface GroupedPaymentResponse {
@@ -187,12 +188,12 @@ export async function revertPaymentToPending(paymentId: number): Promise<void> {
   return handleResponse<void>(response);
 }
 
-/** One installment changes the date; two or more split the payment. They must add up to `amountDue`. */
-export async function renegotiatePayment(paymentId: number, data: {
+/** Replaces everything open in the contract. The installments must add up to `totalRemaining`. */
+export async function renegotiatePaymentGroup(id: number, data: {
   installments: { dueDate: string; value: number }[];
   reason?: string;
 }): Promise<PaymentResponse[]> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/renegotiate`, {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/renegotiate`, {
     method: 'POST',
     body: JSON.stringify(data),
   });
@@ -270,11 +271,16 @@ export interface PaymentGroupListItem {
   totalInstallments: number;
   paidInstallments: number;
   openInstallments: number;
+  /** Open and not late */
+  futureInstallments: number;
   canceled: boolean;
   lateFeeRate: number | null;
   monthlyInterestRate: number | null;
   monthlyValue: number;
   totalPaid: number;
+  /** Late installments, with late fee and interest up to today */
+  totalOverdue: number;
+  /** What is late plus what is still to fall due */
   totalRemaining: number;
   creationDate: string | null;
   observation: string | null;
@@ -302,7 +308,7 @@ export async function updatePaymentGroup(id: number, data: {
   return handleResponse<PaymentGroupListItem>(response);
 }
 
-/** Cancels the open installments and keeps the history */
+/** Cancels the installments still to fall due; paid and late ones stay */
 export async function cancelPaymentGroup(id: number, reason?: string): Promise<void> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/cancel`, {
     method: 'POST',

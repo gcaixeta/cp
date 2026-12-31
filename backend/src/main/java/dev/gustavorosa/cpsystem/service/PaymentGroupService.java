@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 
@@ -63,7 +64,9 @@ public class PaymentGroupService {
                 .filter(p -> p.getPaymentStatus() != PaymentStatus.RENEGOTIATED)
                 .count();
         int openInstallments = (int) payments.stream().filter(Payment::isOpen).count();
-        boolean canceled = openInstallments == 0
+        LocalDate today = LocalDate.now();
+        int futureInstallments = (int) payments.stream().filter(p -> p.isOpen() && !p.isLateOn(today)).count();
+        boolean canceled = futureInstallments == 0
                 && payments.stream().anyMatch(p -> p.getPaymentStatus() == PaymentStatus.CANCELED);
 
         BigDecimal totalPaid = payments.stream()
@@ -71,9 +74,13 @@ public class PaymentGroupService {
                 .map(p -> p.getOverdueValue() != null ? p.getOverdueValue() : p.getOriginalValue())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        BigDecimal totalOverdue = payments.stream()
+                .filter(p -> p.isOpen() && p.isLateOn(today))
+                .map(p -> p.amountDueOn(today))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalRemaining = payments.stream()
-                .filter(p -> p.getPaymentStatus() == PaymentStatus.PENDING || p.getPaymentStatus() == PaymentStatus.OVERDUE)
-                .map(p -> p.getOverdueValue() != null ? p.getOverdueValue() : p.getOriginalValue())
+                .filter(Payment::isOpen)
+                .map(p -> p.amountDueOn(today))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return new PaymentGroupResponse(
@@ -87,11 +94,13 @@ public class PaymentGroupService {
                 payments.isEmpty() ? group.getTotalInstallments() : totalInstallments,
                 paidInstallments,
                 openInstallments,
+                futureInstallments,
                 canceled,
                 group.getLateFeeRate(),
                 group.getMonthlyInterestRate(),
                 monthlyValue,
                 totalPaid,
+                totalOverdue,
                 totalRemaining,
                 group.getCreationDate(),
                 group.getObservation()

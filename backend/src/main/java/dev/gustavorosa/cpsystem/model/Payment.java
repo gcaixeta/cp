@@ -64,12 +64,19 @@ public class Payment {
     @Column(length = 400)
     private String observation;
 
-    /** The payment this one replaced in a renegotiation. */
+    /** The agreement that replaced this payment. */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "renegotiated_from")
+    @JoinColumn(name = "closed_by_renegotiation")
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
-    private Payment renegotiatedFrom;
+    private Renegotiation closedByRenegotiation;
+
+    /** The agreement that created this payment. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_renegotiation")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Renegotiation createdByRenegotiation;
 
     /** Day it was renegotiated or cancelled. */
     @Column(name = "closed_at")
@@ -135,10 +142,7 @@ public class Payment {
                 this.getExpectedPaymentDate(),
                 this.getClosedAt(),
                 this.getClosedReason(),
-                this.getRenegotiatedFrom() == null ? null : new PaymentResponse.RenegotiationOrigin(
-                        this.getRenegotiatedFrom().getId(),
-                        this.getRenegotiatedFrom().getDueDate(),
-                        this.getRenegotiatedFrom().getOriginalValue())
+                this.getCreatedByRenegotiation() == null ? null : this.getCreatedByRenegotiation().getAgreementDate()
         );
     }
 }

@@ -14,12 +14,17 @@ public record PaymentGroupResponse(
         int totalInstallments,
         int paidInstallments,
         int openInstallments,
-        /** Nothing left open and at least one installment cancelled. */
+        /** Open and not late. */
+        int futureInstallments,
+        /** No installment left to fall due and at least one installment cancelled. */
         boolean canceled,
         BigDecimal lateFeeRate,
         BigDecimal monthlyInterestRate,
         BigDecimal monthlyValue,
         BigDecimal totalPaid,
+        /** Late installments, with late fee and interest up to today. */
+        BigDecimal totalOverdue,
+        /** Everything open: what is late plus what is still to fall due. */
         BigDecimal totalRemaining,
         LocalDate creationDate,
         String observation
