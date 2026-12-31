@@ -123,7 +123,7 @@ public class PaymentService {
         payment.setPaymentDate(LocalDate.now());
 
         // Check if payment is late
-        if (payment.getDueDate().isBefore(LocalDate.now())) {
+        if (payment.isLateOn(LocalDate.now())) {
             payment.setPaymentStatus(PaymentStatus.PAID_LATE);
         } else {
             payment.setPaymentStatus(PaymentStatus.PAID);
@@ -153,7 +153,7 @@ public class PaymentService {
         }
 
         LocalDate referenceDate = payment.getPaymentDate() != null ? payment.getPaymentDate() : LocalDate.now();
-        long daysOverdue = referenceDate.toEpochDay() - payment.getDueDate().toEpochDay();
+        long daysOverdue = payment.daysLateOn(referenceDate);
 
         if (daysOverdue <= 0) {
             payment.setOverdueValue(null);
@@ -172,13 +172,13 @@ public class PaymentService {
     private void updateStatus(Payment payment) {
         if (payment.getPaymentDate() != null) {
             // Check if payment was made after due date
-            if (payment.getDueDate().isBefore(payment.getPaymentDate())) {
+            if (payment.isLateOn(payment.getPaymentDate())) {
                 payment.setPaymentStatus(PaymentStatus.PAID_LATE);
             } else {
             payment.setPaymentStatus(PaymentStatus.PAID);
             }
         } else {
-            if (payment.getDueDate().isBefore(LocalDate.now())) {
+            if (payment.isLateOn(LocalDate.now())) {
                 payment.setPaymentStatus(PaymentStatus.OVERDUE);
             } else {
                 payment.setPaymentStatus(PaymentStatus.PENDING);

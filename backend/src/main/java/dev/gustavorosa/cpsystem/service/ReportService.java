@@ -18,7 +18,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
@@ -112,8 +111,7 @@ public class ReportService {
         BigDecimal totalReceived = paidInMonth.stream()
                 .map(p -> {
                     if (p.getPaymentStatus() == PaymentStatus.PAID_LATE && p.getPaymentDate() != null) {
-                        long daysLate = ChronoUnit.DAYS.between(p.getDueDate(), p.getPaymentDate());
-                        return p.getOriginalValue().add(surcharge(p, daysLate));
+                        return receivedLateValue(p);
                     }
                     return p.getOriginalValue();
                 })
@@ -126,7 +124,7 @@ public class ReportService {
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PENDING || p.getPaymentStatus() == PaymentStatus.OVERDUE)
                 .map(p -> {
                     if (p.getPaymentStatus() == PaymentStatus.OVERDUE) {
-                        long daysOverdue = ChronoUnit.DAYS.between(p.getDueDate(), today);
+                        long daysOverdue = p.daysLateOn(today);
                         return p.getOriginalValue().add(surcharge(p, daysOverdue));
                     }
                     return p.getOriginalValue();
@@ -142,7 +140,7 @@ public class ReportService {
 
         double avgDaysLate = latePaidPayments.isEmpty() ? 0.0 :
                 latePaidPayments.stream()
-                        .mapToLong(p -> ChronoUnit.DAYS.between(p.getDueDate(), p.getPaymentDate()))
+                        .mapToLong(p -> Math.max(0, p.daysLateOn(p.getPaymentDate())))
                         .average().orElse(0.0);
 
         // Sort all payments by due date for the table
@@ -159,6 +157,18 @@ public class ReportService {
                 totalReceived, totalOutstanding,
                 avgDaysLate, sortedPayments, whatsappStats, whatsappMessages
         );
+    }
+
+    /**
+     * Valor recebido com atraso, sem arredondar. Se o valor gravado no pagamento for outro (ex.: baixa
+     * anterior à regra de dias úteis), vale o gravado, para o relatório de meses passados não mudar.
+     */
+    private BigDecimal receivedLateValue(Payment payment) {
+        BigDecimal value = payment.getOriginalValue().add(surcharge(payment, payment.daysLateOn(payment.getPaymentDate())));
+        BigDecimal recorded = payment.getOverdueValue();
+        boolean sameAsRecorded = recorded == null
+                || recorded.compareTo(value.setScale(2, RoundingMode.HALF_UP)) == 0;
+        return sameAsRecorded ? value : recorded;
     }
 
     private BigDecimal surcharge(Payment payment, long daysLate) {

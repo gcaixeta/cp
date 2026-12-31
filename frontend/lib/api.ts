@@ -31,6 +31,8 @@ export interface PaymentResponse {
   originalValue: number;
   overdueValue: number;
   dueDate: string;
+  /** Last day to pay without late fee: the due date or, if it is not a business day, the next one */
+  effectiveDueDate: string;
   paymentDate: string | null;
   paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED";
   observation: string;

@@ -53,7 +53,7 @@ class PaymentServiceTest {
     void updatePayment_shouldSetStatusToOverdue_whenPaymentDateIsNullAndDueDatePassed() {
         Payment existingPayment = createMockPayment();
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, LocalDate.now().minusDays(5), null, "Overdue logic"
+                null, LocalDate.now().minusDays(15), null, "Overdue logic"
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(existingPayment));
@@ -93,12 +93,12 @@ class PaymentServiceTest {
 
     @Test
     void updatePayment_shouldRecalculateOverdueValue_whenPaymentDateIsAfterDueDate() {
-        // Pagamento vencido há 30 dias, pagando hoje
+        // Terça-feira, 30 dias antes do pagamento
         Payment payment = createMockPaymentWithRates();
-        payment.setDueDate(LocalDate.now().minusDays(30));
+        payment.setDueDate(LocalDate.of(2026, 3, 10));
 
         UpdatePaymentRequest request = new UpdatePaymentRequest(
-                null, null, LocalDate.now(), null
+                null, null, LocalDate.of(2026, 4, 9), null
         );
 
         when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
@@ -134,9 +134,9 @@ class PaymentServiceTest {
 
     @Test
     void updatePayment_shouldRecalculateOverdueValue_whenPaymentDateIsChanged() {
-        // Pagamento vencido há 60 dias, mudando data de pagamento para 15 dias depois do vencimento
+        // Mudando data de pagamento para 15 dias depois do vencimento
         Payment payment = createMockPaymentWithRates();
-        LocalDate dueDate = LocalDate.now().minusDays(60);
+        LocalDate dueDate = LocalDate.of(2026, 3, 10);
         payment.setDueDate(dueDate);
         LocalDate newPaymentDate = dueDate.plusDays(15);
 
@@ -204,6 +204,35 @@ class PaymentServiceTest {
 
         assertEquals(PaymentStatus.PAID, response.paymentStatus());
         assertNull(response.overdueValue());
+    }
+
+    @Test
+    void updatePayment_shouldNotChargeLateFee_whenPaidOnNextBusinessDay() {
+        // Vence no sábado 14/03/2026, pago na segunda 16/03
+        PaymentResponse response = payOn(LocalDate.of(2026, 3, 14), LocalDate.of(2026, 3, 16));
+
+        assertEquals(PaymentStatus.PAID, response.paymentStatus());
+        assertNull(response.overdueValue());
+        assertEquals(LocalDate.of(2026, 3, 14), response.dueDate());
+        assertEquals(LocalDate.of(2026, 3, 16), response.effectiveDueDate());
+    }
+
+    @Test
+    void updatePayment_shouldCountLateDaysFromNextBusinessDay() {
+        // Vence no sábado 14/03/2026, pago na quarta 18/03: 2 dias de atraso desde a segunda
+        PaymentResponse response = payOn(LocalDate.of(2026, 3, 14), LocalDate.of(2026, 3, 18));
+
+        // original=1000, multa=2% (20), juros=10%/30*2dias=6.67
+        assertEquals(PaymentStatus.PAID_LATE, response.paymentStatus());
+        assertEquals(0, new BigDecimal("1026.67").compareTo(response.overdueValue()));
+    }
+
+    private PaymentResponse payOn(LocalDate dueDate, LocalDate paymentDate) {
+        Payment payment = createMockPaymentWithRates();
+        payment.setDueDate(dueDate);
+        when(paymentRepository.findById(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArguments()[0]);
+        return paymentService.updatePayment(1L, new UpdatePaymentRequest(null, null, paymentDate, null));
     }
 
     private Payment createMockPayment() {

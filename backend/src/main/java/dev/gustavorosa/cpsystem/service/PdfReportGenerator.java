@@ -49,6 +49,7 @@ public class PdfReportGenerator {
 
     private static final Locale PT_BR = Locale.of("pt", "BR");
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter SHORT_DATE_FMT = DateTimeFormatter.ofPattern("dd/MM");
     private static final NumberFormat CURRENCY_FMT = NumberFormat.getCurrencyInstance(PT_BR);
 
     private static final Font TITLE_FONT = new Font(Font.HELVETICA, 16, Font.BOLD, new Color(33, 37, 41));
@@ -482,7 +483,7 @@ public class PdfReportGenerator {
             Color bgColor = alternate ? LIGHT_BG : Color.WHITE;
             addTableCell(table, p.getPayerName(), bgColor);
             addTableCell(table, p.getInstallmentNumber() + "/" + p.getTotalInstallments(), bgColor);
-            addTableCell(table, p.getDueDate().format(DATE_FMT), bgColor);
+            addTableCell(table, formatDueDate(p), bgColor);
             addTableCell(table, p.getPaymentDate() != null ? p.getPaymentDate().format(DATE_FMT) : "-", bgColor);
             addTableCell(table, CURRENCY_FMT.format(p.getOriginalValue()), bgColor);
             addTableCell(table, p.getOverdueValue() != null ? CURRENCY_FMT.format(p.getOverdueValue()) : "-", bgColor);
@@ -491,6 +492,14 @@ public class PdfReportGenerator {
         }
 
         document.add(table);
+    }
+
+    /** Mostra também até quando a parcela pode ser paga, se o vencimento não cair em dia útil. */
+    static String formatDueDate(Payment p) {
+        String dueDate = p.getDueDate().format(DATE_FMT);
+        return p.getEffectiveDueDate().equals(p.getDueDate())
+                ? dueDate
+                : dueDate + "\naté " + p.getEffectiveDueDate().format(SHORT_DATE_FMT);
     }
 
     private void addTableHeader(PdfPTable table, String... headers) {
