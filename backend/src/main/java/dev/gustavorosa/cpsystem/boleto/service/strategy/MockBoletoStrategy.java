@@ -2,6 +2,7 @@ package dev.gustavorosa.cpsystem.boleto.service.strategy;
 
 import dev.gustavorosa.cpsystem.boleto.dto.BankApiResponse;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,6 +22,8 @@ import java.util.UUID;
 @Order(1) // Prioridade alta para sobrescrever InterBoletoStrategy quando mock está ativo
 @ConditionalOnProperty(name = "bank.mock.enabled", havingValue = "true")
 public class MockBoletoStrategy implements BankBoletoStrategy {
+    
+    private static final String ID_PREFIX = "MOCK-";
     
     @Override
     public BankApiResponse generateBoleto(BoletoRequest request) {
@@ -57,6 +60,19 @@ public class MockBoletoStrategy implements BankBoletoStrategy {
             .build();
     }
     
+    static boolean isMockId(String bankBoletoId) {
+        return bankBoletoId != null && bankBoletoId.startsWith(ID_PREFIX);
+    }
+    
+    @Override
+    public void cancelBoleto(String bankBoletoId) {
+        if (!isMockId(bankBoletoId)) {
+            throw new BoletoCancellationException("O boleto é real, mas o sistema está no modo de teste e não consegue "
+                + "cancelá-lo no banco. Nada foi excluído.");
+        }
+        log.info("Boleto MOCK {} cancelado", bankBoletoId);
+    }
+    
     @Override
     public BankType getSupportedBank() {
         // Sobrescreve o INTER quando mock está ativado
@@ -77,7 +93,7 @@ public class MockBoletoStrategy implements BankBoletoStrategy {
         // Formato: MOCK-{timestamp}-{paymentId}-{random}
         String timestamp = String.valueOf(System.currentTimeMillis()).substring(5);
         String randomPart = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        return String.format("MOCK-%s-%d-%s", timestamp, request.getPaymentId(), randomPart);
+        return String.format(ID_PREFIX + "%s-%d-%s", timestamp, request.getPaymentId(), randomPart);
     }
     
     private String generateMockBarcode(BoletoRequest request) {

@@ -35,7 +35,7 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { updateClient, deleteClient, type Client } from "@/lib/api"
+import { updateClient, deleteClient, getDeleteErrorMessage, type Client } from "@/lib/api"
 import { formatDocument, formatPhone, formatInputPercentage } from "@/lib/format"
 
 interface ClientDetailsDialogProps {
@@ -127,7 +127,7 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
       onSuccess()
     } catch (error) {
       console.error("Failed to delete client:", error)
-      alert("Erro ao deletar cliente. Por favor, tente novamente.")
+      alert(getDeleteErrorMessage(error, "Erro ao deletar cliente. Por favor, tente novamente."))
     } finally {
       setIsDeleting(false)
     }
@@ -349,7 +349,7 @@ export function ClientDetailsDialog({ client, onSuccess }: ClientDetailsDialogPr
             <AlertDialogTitle>Tem certeza que deseja excluir este cliente?</AlertDialogTitle>
             <AlertDialogDescription>
               Esta ação não pode ser desfeita. Isso irá deletar permanentemente o cliente
-              e todos os dados associados a ele.
+              e todos os dados associados a ele. Os boletos em aberto serão cancelados no banco.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

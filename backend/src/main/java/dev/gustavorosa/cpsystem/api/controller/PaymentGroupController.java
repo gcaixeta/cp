@@ -1,6 +1,8 @@
 package dev.gustavorosa.cpsystem.api.controller;
 
 import dev.gustavorosa.cpsystem.api.request.CreatePaymentGroupRequest;
+import dev.gustavorosa.cpsystem.api.request.UpdatePaymentGroupRequest;
+import jakarta.validation.Valid;
 import dev.gustavorosa.cpsystem.api.response.PaymentGroupResponse;
 import dev.gustavorosa.cpsystem.service.PaymentGroupService;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,14 @@ public class PaymentGroupController {
         return groups;
     }
 
+    @PutMapping("/{id}")
+    public PaymentGroupResponse updatePaymentGroup(@PathVariable Long id, @Valid @RequestBody UpdatePaymentGroupRequest request) {
+        log.info("[Entry - PaymentGroupController.updatePaymentGroup] - Updating payment group with id: {}", id);
+        PaymentGroupResponse updated = paymentGroupService.updatePaymentGroup(id, request);
+        log.info("[Exit - PaymentGroupController.updatePaymentGroup] - Payment group updated successfully");
+        return updated;
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deletePaymentGroup(@PathVariable Long id) {
         log.info("[Entry - PaymentGroupController.deletePaymentGroup] - Deleting payment group with id: {}", id);
@@ -35,7 +45,7 @@ public class PaymentGroupController {
     }
 
     @PostMapping
-    public ResponseEntity<Void> createPaymentGroup(@RequestBody CreatePaymentGroupRequest request) {
+    public ResponseEntity<Void> createPaymentGroup(@Valid @RequestBody CreatePaymentGroupRequest request) {
         log.info("[Entry - PaymentGroupController.createPaymentGroup] - Creating payment group: {}", request);
         paymentGroupService.createPaymentGroup(request);
         log.info("[Exit - PaymentGroupController.createPaymentGroup] - Payment group created successfully");

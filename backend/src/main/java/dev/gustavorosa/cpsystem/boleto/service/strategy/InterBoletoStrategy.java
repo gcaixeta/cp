@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.gustavorosa.cpsystem.boleto.dto.BankApiResponse;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoGenerationException;
 import dev.gustavorosa.cpsystem.boleto.model.BankType;
 import dev.gustavorosa.cpsystem.whatsapp.service.PhoneNormalizer;
@@ -22,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @ConditionalOnProperty(name = "bank.mock.enabled", havingValue = "false", matchIfMissing = true)
@@ -44,6 +46,10 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
     private String scopes;
     
     private static final int FETCH_ATTEMPTS = 3;
+    
+    /** Situations in which the boleto can no longer be paid. */
+    private static final Set<String> CLOSED_SITUATIONS =
+        Set.of("RECEBIDO", "MARCADO_RECEBIDO", "CANCELADO", "EXPIRADO", "FALHA_EMISSAO");
     
     /** Wait between queries while the bank is still processing the boleto. */
     long fetchIntervalMs = 1000;
@@ -241,6 +247,38 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
             .bankBoletoId(requestCode)
             .rawResponse(rawResponse)
             .build();
+    }
+    
+    @Override
+    public void cancelBoleto(String bankBoletoId) {
+        if (MockBoletoStrategy.isMockId(bankBoletoId)) {
+            return; // fictitious boleto, unknown to the bank
+        }
+        try {
+            String accessToken = getAccessToken();
+            String body = restClient.get()
+                .uri(apiUrl + "/cobranca/v3/cobrancas/{codigo}", bankBoletoId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .retrieve()
+                .body(String.class);
+            String situation = objectMapper.readTree(body).path("cobranca").path("situacao").asText();
+            if (CLOSED_SITUATIONS.contains(situation)) {
+                log.info("Cobrança {} já está encerrada no banco ({})", bankBoletoId, situation);
+                return;
+            }
+            restClient.post()
+                .uri(apiUrl + "/cobranca/v3/cobrancas/{codigo}/cancelar", bankBoletoId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("motivoCancelamento", "Cobranca excluida no sistema"))
+                .retrieve()
+                .toBodilessEntity();
+            log.info("Cobrança {} cancelada no Banco Inter", bankBoletoId);
+        } catch (Exception e) {
+            log.error("Erro ao cancelar a cobrança {} no Banco Inter", bankBoletoId, e);
+            throw new BoletoCancellationException("Não foi possível cancelar um boleto no Banco Inter. "
+                + "Nada foi excluído. Tente novamente em alguns minutos.", e);
+        }
     }
     
     @Override

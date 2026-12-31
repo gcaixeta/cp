@@ -1,0 +1,1 @@
+ALTER TABLE payments ALTER COLUMN payer_name TYPE VARCHAR(100);

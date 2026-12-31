@@ -40,7 +40,10 @@ public class PaymentService {
 
         String statusString = status != null ? status.name() : null;
         List<Payment> mainPayments = paymentRepository.findFilteredPayments(clientId, statusString, startDate, endDate);
-        List<Payment> allOverdue = paymentRepository.findOverduePayments(clientId);
+        // Overdue payments of any month are added only when the status filter allows them
+        List<Payment> allOverdue = status == null || status == PaymentStatus.OVERDUE
+                ? paymentRepository.findOverduePayments(clientId)
+                : List.of();
 
         Map<Long, List<Payment>> overdueByGroup = allOverdue.stream()
                 .filter(p -> p.getPaymentGroup() != null)

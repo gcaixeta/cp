@@ -74,10 +74,25 @@ function getAuthHeaders(): HeadersInit {
   return headers;
 }
 
+export class ApiError extends Error {
+  constructor(public status: number, public serverMessage?: string) {
+    super(`Request failed with status ${status}`);
+    this.name = 'ApiError';
+  }
+}
+
+// 502 = the bank refused to cancel a boleto; the backend explains it in a message meant for the user
+export function getDeleteErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError && error.status === 502 && error.serverMessage
+    ? error.serverMessage
+    : fallback;
+}
+
 // Helper function to handle API responses
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.message);
   }
 
   // Some endpoints return 204 No Content
@@ -234,6 +249,18 @@ export async function fetchPaymentGroups(filters?: {
 
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group?${params.toString()}`);
   return handleResponse<PaymentGroupListItem[]>(response);
+}
+
+export async function updatePaymentGroup(id: number, data: {
+  payerName: string;
+  payerPhone: string;
+  observation: string;
+}): Promise<PaymentGroupListItem> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return handleResponse<PaymentGroupListItem>(response);
 }
 
 export async function deletePaymentGroup(id: number): Promise<void> {

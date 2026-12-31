@@ -27,7 +27,7 @@ public class Payment {
     @JoinColumn(name = "payment_group")
     private PaymentGroup paymentGroup;
 
-    @Column(name = "payer_name", nullable = false, length = 50)
+    @Column(name = "payer_name", nullable = false, length = 100)
     private String payerName;
 
     @Column(name = "payer_document", length = 14)

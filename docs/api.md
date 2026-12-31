@@ -9,7 +9,7 @@ Todos os endpoints exigem `Authorization: Bearer <token>`, exceto os marcados co
 | Método | Endpoint | Descrição |
 |---|---|---|
 | `POST` | `/v1/auth/login` | Público. Recebe `email` e `password`, devolve o JWT |
-| `POST` | `/v1/auth/refresh` | Público. Troca um token **já expirado** por um novo |
+| `POST` | `/v1/auth/refresh` | Público. Troca um token **já expirado**, há no máximo 30 dias, por um novo |
 | `GET` | `/v1/auth/validate` | Público. Sempre responde `valid: true`; não serve para validar o token |
 
 ```bash
@@ -26,7 +26,7 @@ curl -X POST http://localhost:8080/v1/auth/login \
 | `GET` | `/v1/client/{id}` | Detalhe |
 | `POST` | `/v1/client` | Cria |
 | `PUT` | `/v1/client/{id}` | Atualiza |
-| `DELETE` | `/v1/client/{id}` | Exclui |
+| `DELETE` | `/v1/client/{id}` | Cancela no banco os boletos em aberto e exclui o cliente com seus contratos |
 | `GET` | `/v1/clients/{id}/whatsapp-stats` | Estatísticas de contato. Filtros: `from`, `to` |
 | `GET` | `/v1/clients/{id}/whatsapp-messages` | Histórico paginado. Filtros: `from`, `to`, `paymentGroupId`, `direction`, `page`, `size` (máximo 500) |
 
@@ -38,13 +38,14 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 |---|---|---|
 | `GET` | `/v1/payment-group` | Lista. Filtro: `clientId` |
 | `POST` | `/v1/payment-group` | Cria o contrato e as parcelas. Com `generateBoletos: true`, gera os boletos |
-| `DELETE` | `/v1/payment-group/{id}` | Exclui o contrato e as parcelas |
+| `PUT` | `/v1/payment-group/{id}` | Atualiza `payerName`, `payerPhone` ou `observation` |
+| `DELETE` | `/v1/payment-group/{id}` | Cancela no banco os boletos em aberto e exclui o contrato e as parcelas |
 
 ## Parcelas
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `GET` | `/v1/payment` | Parcelas do mês, com os atrasos do mesmo contrato agrupados. Filtros: `clientId`, `status`, `month`, `year` |
+| `GET` | `/v1/payment` | Parcelas do mês, com os atrasos do mesmo contrato agrupados. Filtros: `clientId`, `status`, `month`, `year`. `status=PAID` inclui as pagas com atraso |
 | `GET` | `/v1/payment/all` | Todas, sem filtro |
 | `PUT` | `/v1/payment/{id}` | Atualiza valor, datas ou observação |
 | `PATCH` | `/v1/payment/{id}/mark-as-paid` | Marca como paga hoje |
@@ -77,8 +78,9 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 
 | Código | Situação |
 |---|---|
-| `400` | Cliente inexistente, lista de clientes vazia ou parâmetros inválidos em relatórios e WhatsApp |
+| `400` | Cliente inexistente, lista de clientes vazia, dados inválidos no contrato ou parâmetros inválidos em relatórios e WhatsApp |
 | `401` | Login incorreto, JWT ausente, inválido ou expirado, ou token do webhook inválido |
 | `404` | Parcela inexistente |
 | `409` | A parcela já tem boleto |
+| `502` | O banco não confirmou o cancelamento de um boleto; nada foi excluído |
 | `500` | Falha ao gerar boleto, boleto inexistente ou erro inesperado |

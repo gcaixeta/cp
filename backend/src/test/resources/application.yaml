@@ -35,6 +35,7 @@ bank:
 jwt:
   secret: test_secret_key_minimum_32_characters_long
   expiration-ms: 3600000
+  refresh-window-ms: 2592000000
 
 # Authentication Configuration for tests
 auth:

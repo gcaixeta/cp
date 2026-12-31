@@ -1,5 +1,7 @@
 package dev.gustavorosa.cpsystem.service;
 
+import dev.gustavorosa.cpsystem.boleto.service.BoletoService;
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.api.request.UpdateClientRequest;
 import dev.gustavorosa.cpsystem.exception.NoClientFoundException;
 import dev.gustavorosa.cpsystem.model.Client;
@@ -22,6 +24,9 @@ class ClientServiceTest {
 
     @Mock
     private ClientRepository clientRepository;
+
+    @Mock
+    private BoletoService boletoService;
 
     @InjectMocks
     private ClientService clientService;
@@ -71,5 +76,14 @@ class ClientServiceTest {
         assertEquals("Old Address", updated.getAddress()); // Kept old
         assertEquals(BigDecimal.valueOf(2.0), updated.getLateFeeRate()); // Updated
     }
-}
 
+    @Test
+    void deleteClient_shouldDeleteNothing_whenBoletoCannotBeCancelled() {
+        when(clientRepository.findById(1L)).thenReturn(Optional.of(new Client()));
+        doThrow(new BoletoCancellationException("banco")).when(boletoService).cancelBoletosOfClient(1L);
+
+        assertThrows(BoletoCancellationException.class, () -> clientService.deleteClient(1L));
+
+        verify(clientRepository, never()).delete(any());
+    }
+}

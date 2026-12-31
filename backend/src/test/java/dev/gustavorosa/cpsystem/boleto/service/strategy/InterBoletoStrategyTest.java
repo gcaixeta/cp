@@ -1,5 +1,6 @@
 package dev.gustavorosa.cpsystem.boleto.service.strategy;
 
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.gustavorosa.cpsystem.boleto.dto.BankApiResponse;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
@@ -117,5 +118,50 @@ class InterBoletoStrategyTest {
                 withSuccess("{\"cobranca\":{\"situacao\":\"FALHA_EMISSAO\"}}", MediaType.APPLICATION_JSON));
 
         assertFalse(generate().isSuccess());
+    }
+
+    private void expectSituation(String situation) {
+        server.expect(requestTo(BILLING + "/abc")).andExpect(method(HttpMethod.GET)).andRespond(
+                withSuccess("{\"cobranca\":{\"situacao\":\"" + situation + "\"}}", MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void cancel_shouldCancelOpenBoletoAtBank() {
+        expectSituation("ATRASADO");
+        server.expect(requestTo(BILLING + "/abc/cancelar")).andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer tok"))
+                .andExpect(jsonPath("$.motivoCancelamento").isNotEmpty())
+                .andRespond(withAccepted());
+
+        strategy.cancelBoleto("abc");
+
+        server.verify();
+    }
+
+    @Test
+    void cancel_shouldDoNothing_whenAlreadyClosedAtBank() {
+        expectSituation("CANCELADO");
+
+        strategy.cancelBoleto("abc");
+
+        server.verify();
+    }
+
+    @Test
+    void cancel_shouldFail_whenBankRefuses() {
+        expectSituation("A_RECEBER");
+        server.expect(requestTo(BILLING + "/abc/cancelar")).andRespond(withServerError());
+
+        assertThrows(BoletoCancellationException.class, () -> strategy.cancelBoleto("abc"));
+    }
+
+    @Test
+    void cancel_shouldNotCallBank_forMockBoleto() {
+        strategy.cancelBoleto("MOCK-1-1-ABC"); // any request would fail: nothing is expected besides the token
+    }
+
+    @Test
+    void mock_shouldRefuseToCancelRealBoleto() {
+        assertThrows(BoletoCancellationException.class, () -> new MockBoletoStrategy().cancelBoleto("abc"));
     }
 }

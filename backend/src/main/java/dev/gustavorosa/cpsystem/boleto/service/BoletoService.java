@@ -5,6 +5,7 @@ import dev.gustavorosa.cpsystem.boleto.dto.BoletoRequest;
 import dev.gustavorosa.cpsystem.boleto.dto.BoletoResponse;
 import dev.gustavorosa.cpsystem.boleto.exception.BankNotSupportedException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoAlreadyExistsException;
+import dev.gustavorosa.cpsystem.boleto.exception.BoletoCancellationException;
 import dev.gustavorosa.cpsystem.boleto.exception.BoletoGenerationException;
 import dev.gustavorosa.cpsystem.boleto.model.Boleto;
 import dev.gustavorosa.cpsystem.boleto.model.BoletoStatus;
@@ -17,7 +18,10 @@ import dev.gustavorosa.cpsystem.model.Payment;
 import dev.gustavorosa.cpsystem.repository.PaymentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -128,6 +132,32 @@ public class BoletoService {
         
         // Tentar gerar novamente
         return generateBoletoForPayment(paymentId, bankType);
+    }
+    
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BoletoCancellationException.class)
+    public void cancelBoletosOfPaymentGroup(Long paymentGroupId) {
+        cancelAll(boletoRepository.findByPayment_PaymentGroup_IdAndStatus(paymentGroupId, BoletoStatus.GENERATED));
+    }
+    
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BoletoCancellationException.class)
+    public void cancelBoletosOfClient(Long clientId) {
+        cancelAll(boletoRepository.findByPayment_Client_IdAndStatus(clientId, BoletoStatus.GENERATED));
+    }
+    
+    /**
+     * Stops at the first failure. Runs in its own transaction, so the boletos already cancelled at the bank
+     * stay recorded as CANCELLED even when the caller gives up, and are skipped on the next try.
+     */
+    private void cancelAll(List<Boleto> boletos) {
+        for (Boleto boleto : boletos) {
+            try {
+                bankStrategyFactory.getStrategy(boleto.getBankType()).cancelBoleto(boleto.getBankBoletoId());
+            } catch (BankNotSupportedException e) {
+                throw new BoletoCancellationException(e.getMessage(), e);
+            }
+            boleto.setStatus(BoletoStatus.CANCELLED);
+            boletoRepository.save(boleto);
+        }
     }
     
     /** An unsupported bank is recorded as an ERROR boleto, like any other bank failure, so it can be retried. */

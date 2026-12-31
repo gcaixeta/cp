@@ -82,7 +82,7 @@ A VPS não compila nada: só baixa imagens prontas. O passo a passo está em [de
 ```mermaid
 flowchart LR
     dev(["Desenvolvedor"]) -->|"merge na main"| repo["GitHub"]
-    repo --> actions["GitHub Actions<br/>docker.yml"]
+    repo --> actions["GitHub Actions<br/>docker.yml<br/>testes e build"]
     actions -->|"build backend"| ghcr[("GHCR<br/>tags latest e SHA")]
     actions -->|"build frontend"| ghcr
     ghcr -->|"docker-manage.sh deploy"| vps["VPS"]
@@ -233,7 +233,7 @@ sequenceDiagram
     end
 ```
 
-O `AuthGuard` faz a mesma renovação ao abrir uma página ou voltar para a aba. Um token expirado pode ser renovado sem limite de tempo; para encerrar todas as sessões, troque o `JWT_SECRET`.
+O `AuthGuard` faz a mesma renovação ao abrir uma página ou voltar para a aba. Um token expirado pode ser renovado por até 30 dias (`JWT_REFRESH_WINDOW_MS`); depois disso, é preciso entrar de novo. Para encerrar todas as sessões, troque o `JWT_SECRET`.
 
 São públicos apenas `/v1/auth/**`, `/actuator/health` e `/v1/whatsapp/webhook`. Este último exige o header `X-Webhook-Token`.
 
@@ -252,6 +252,7 @@ stateDiagram-v2
 
 - Desfazer um pagamento recalcula o status pela data de vencimento: se ela já passou, a parcela volta como `OVERDUE`.
 - Editar datas de uma parcela também recalcula o status.
+- As datas seguem sempre o horário de São Paulo, qualquer que seja o fuso do servidor.
 - `CANCELED` existe no código, mas nenhum fluxo atual o atribui.
 
 ### Atualização diária de atrasos

@@ -22,6 +22,10 @@ public class JwtTokenProvider {
     @Value("${jwt.expiration-ms}")
     private long jwtExpirationMs;
 
+    /** How long after expiring a token can still be exchanged for a new one. */
+    @Value("${jwt.refresh-window-ms}")
+    private long jwtRefreshWindowMs;
+
     private SecretKey getSigningKey() {
         byte[] keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
         return Keys.hmacShaKeyFor(keyBytes);
@@ -75,7 +79,8 @@ public class JwtTokenProvider {
                     .build()
                     .parseSignedClaims(token);
         } catch (ExpiredJwtException ex) {
-            return ex.getClaims().getSubject();
+            Date refreshLimit = new Date(ex.getClaims().getExpiration().getTime() + jwtRefreshWindowMs);
+            return new Date().before(refreshLimit) ? ex.getClaims().getSubject() : null;
         }
         return null;
     }
