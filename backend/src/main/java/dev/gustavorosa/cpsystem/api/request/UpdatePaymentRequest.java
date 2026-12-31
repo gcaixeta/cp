@@ -7,7 +7,10 @@ public record UpdatePaymentRequest(
     BigDecimal originalValue,
     LocalDate dueDate,
     LocalDate paymentDate,
-    String observation
+    String observation,
+    LocalDate expectedPaymentDate,
+    /** True to erase the expected payment date, since null keeps it. */
+    Boolean clearExpectedPaymentDate
 ) {
 }
 

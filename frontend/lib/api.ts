@@ -34,8 +34,19 @@ export interface PaymentResponse {
   /** Last day to pay without late fee: the due date or, if it is not a business day, the next one */
   effectiveDueDate: string;
   paymentDate: string | null;
-  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED";
+  paymentStatus: "PENDING" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELED" | "RENEGOTIATED";
   observation: string;
+  /** Value to pay today, late fee and interest included; null when not open */
+  amountDue: number | null;
+  expectedPaymentDate: string | null;
+  closedAt: string | null;
+  closedReason: string | null;
+  /** The agreement that replaced this installment or, if it was not replaced, the one that created it */
+  agreement: { date: string; balanceValue: number; totalValue: number } | null;
+  /** This is the fee for cancelling the contract, and not one of its installments */
+  terminationFee: boolean;
+  /** The cancellation with a fee that closed this installment or, in the fee itself, the one that created it */
+  termination: { date: string; baseValue: number; feeRate: number; feeValue: number } | null;
 }
 
 export interface GroupedPaymentResponse {
@@ -83,9 +94,10 @@ export class ApiError extends Error {
   }
 }
 
-// 502 = the bank refused to cancel a boleto; the backend explains it in a message meant for the user
-export function getDeleteErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.status === 502 && error.serverMessage
+// 409 = not possible in the current situation, 502 = the bank refused to cancel a boleto.
+// In both, the backend explains it in a message meant for the user
+export function getServerErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError && (error.status === 409 || error.status === 502) && error.serverMessage
     ? error.serverMessage
     : fallback;
 }
@@ -180,6 +192,35 @@ export async function revertPaymentToPending(paymentId: number): Promise<void> {
   return handleResponse<void>(response);
 }
 
+/** Replaces everything open in the contract. `totalValue` may differ from `totalRemaining`, but the installments must add up to it. */
+export async function renegotiatePaymentGroup(id: number, data: {
+  totalValue: number;
+  installments: { dueDate: string; value: number }[];
+  reason?: string;
+}): Promise<PaymentResponse[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/renegotiate`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return handleResponse<PaymentResponse[]>(response);
+}
+
+export async function cancelPayment(paymentId: number, reason?: string): Promise<PaymentResponse> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+  return handleResponse<PaymentResponse>(response);
+}
+
+/** Undoes a cancellation or a renegotiation */
+export async function reopenPayment(paymentId: number): Promise<PaymentResponse> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment/${paymentId}/reopen`, {
+    method: 'POST',
+  });
+  return handleResponse<PaymentResponse>(response);
+}
+
 export async function fetchClientById(id: number): Promise<Client> {
   const response = await fetchWithAuth(`${API_BASE_URL}/client/${id}`);
   return handleResponse<Client>(response);
@@ -234,10 +275,21 @@ export interface PaymentGroupListItem {
   payerPhone: string | null;
   totalInstallments: number;
   paidInstallments: number;
+  openInstallments: number;
+  /** Open and not late. Like the other counts, leaves the termination fee out */
+  futureInstallments: number;
+  futureInstallmentsValue: number;
+  overdueInstallments: number;
+  /** With late fee and interest up to today */
+  overdueInstallmentsValue: number;
+  canceled: boolean;
   lateFeeRate: number | null;
   monthlyInterestRate: number | null;
   monthlyValue: number;
   totalPaid: number;
+  /** Late installments, with late fee and interest up to today */
+  totalOverdue: number;
+  /** What is late plus what is still to fall due */
   totalRemaining: number;
   creationDate: string | null;
   observation: string | null;
@@ -265,6 +317,22 @@ export async function updatePaymentGroup(id: number, data: {
   return handleResponse<PaymentGroupListItem>(response);
 }
 
+/** Cancels the installments still to fall due; paid ones stay */
+export async function cancelPaymentGroup(id: number, data: {
+  reason?: string;
+  /** Required when there are late installments: true cancels them too, false keeps charging them */
+  cancelOverdue?: boolean;
+  /** Fraction (0.10 = 10%) of what is still to fall due, charged as a new payment */
+  terminationFeeRate?: number;
+  terminationFeeDueDate?: string;
+}): Promise<void> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return handleResponse<void>(response);
+}
+
 export async function deletePaymentGroup(id: number): Promise<void> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment-group/${id}`, {
     method: 'DELETE',
@@ -277,6 +345,8 @@ export async function updatePayment(id: number, data: {
   dueDate: string; // ISO format YYYY-MM-DD
   paymentDate?: string; // ISO format YYYY-MM-DD
   observation?: string;
+  expectedPaymentDate?: string; // ISO format YYYY-MM-DD
+  clearExpectedPaymentDate?: boolean;
 }): Promise<PaymentResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/payment/${id}`, {
     method: 'PUT',

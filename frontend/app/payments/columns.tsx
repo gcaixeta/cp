@@ -29,6 +29,8 @@ export const getStatusBadge = (status: string) => {
       return <Badge variant="destructive" className={baseBadgeClass}>Atrasado</Badge>
     case "CANCELED":
       return <Badge variant="outline" className={baseBadgeClass}>Cancelado</Badge>
+    case "RENEGOTIATED":
+      return <Badge variant="outline" className={baseBadgeClass}>Renegociado</Badge>
     default:
       return <Badge variant="secondary" className={baseBadgeClass}>Pendente</Badge>
   }
@@ -94,7 +96,7 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
       enableSorting: false,
       cell: ({ row }) => (
         <div className={cn("text-center", row.depth > 0 && "text-xs")}>
-          {row.original.installmentNumber} / {row.original.totalInstallments}
+          {row.original.terminationFee ? "Rescisão" : `${row.original.installmentNumber} / ${row.original.totalInstallments}`}
         </div>
       ),
     },
@@ -107,6 +109,16 @@ export function getPaymentColumns(handlers: PaymentColumnHandlers): ColumnDef<Pa
           {row.original.effectiveDueDate !== row.original.dueDate && (
             <div className="whitespace-nowrap text-xs text-muted-foreground">
               até {formatDate(row.original.effectiveDueDate)}
+            </div>
+          )}
+          {row.original.agreement && (
+            <div className="text-xs text-muted-foreground">
+              acordo de {formatDate(row.original.agreement.date)}
+            </div>
+          )}
+          {row.original.amountDue !== null && row.original.expectedPaymentDate && (
+            <div className="text-xs text-blue-700">
+              previsão {formatDate(row.original.expectedPaymentDate)}
             </div>
           )}
         </div>

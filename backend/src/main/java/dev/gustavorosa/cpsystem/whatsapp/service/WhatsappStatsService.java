@@ -163,7 +163,8 @@ public class WhatsappStatsService {
         if (p.getPaymentStatus() == PaymentStatus.CANCELED || p.getDueDate() == null) return false;
         LocalDate firstLate = p.getEffectiveDueDate().plusDays(1);
         if (firstLate.isAfter(refDate)) return false;
-        LocalDate pay = p.getPaymentDate();
+        // A renegotiated installment stopped being late on the day of the agreement
+        LocalDate pay = p.getPaymentStatus() == PaymentStatus.RENEGOTIATED ? p.getClosedAt() : p.getPaymentDate();
         if (pay == null) {
             return p.getPaymentStatus() != PaymentStatus.PAID && p.getPaymentStatus() != PaymentStatus.PAID_LATE;
         }

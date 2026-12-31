@@ -277,7 +277,7 @@ public class InterBoletoStrategy implements BankBoletoStrategy {
         } catch (Exception e) {
             log.error("Erro ao cancelar a cobrança {} no Banco Inter", bankBoletoId, e);
             throw new BoletoCancellationException("Não foi possível cancelar um boleto no Banco Inter. "
-                + "Nada foi excluído. Tente novamente em alguns minutos.", e);
+                + "Nada foi alterado. Tente novamente em alguns minutos.", e);
         }
     }
     

@@ -32,8 +32,10 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Plus, ClipboardList, Trash2 } from "lucide-react"
+import { PaymentGroupCancelDialog } from "@/components/payment-group-cancel-dialog"
 import { PaymentGroupEditDialog } from "@/components/payment-group-edit-dialog"
-import { fetchClients, fetchPaymentGroups, deletePaymentGroup, getDeleteErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
+import { PaymentGroupRenegotiateDialog } from "@/components/payment-group-renegotiate-dialog"
+import { fetchClients, fetchPaymentGroups, deletePaymentGroup, getServerErrorMessage, type Client, type PaymentGroupListItem } from "@/lib/api"
 import { formatDisplayCurrency } from "@/lib/format"
 
 export default function PaymentGroupsPage() {
@@ -69,12 +71,15 @@ export default function PaymentGroupsPage() {
       await loadGroups()
     } catch (error) {
       console.error("Failed to delete payment group:", error)
-      alert(getDeleteErrorMessage(error, "Erro ao excluir grupo de pagamento. Por favor, tente novamente."))
+      alert(getServerErrorMessage(error, "Erro ao excluir grupo de pagamento. Por favor, tente novamente."))
     }
   }
 
-  const getProgressBadge = (paid: number, total: number) => {
+  const getProgressBadge = ({ paidInstallments: paid, totalInstallments: total, canceled }: PaymentGroupListItem) => {
     const baseBadgeClass = "whitespace-nowrap px-2 py-0.5 text-xs font-semibold"
+    if (canceled) {
+      return <Badge variant="outline" className={baseBadgeClass}>Cancelado</Badge>
+    }
     if (paid === total) {
       return <Badge className={`${baseBadgeClass} bg-green-500 hover:bg-green-600`}>Concluído</Badge>
     }
@@ -123,15 +128,15 @@ export default function PaymentGroupsPage() {
             <div className="rounded-md border overflow-x-auto">
               <Table className="table-fixed w-full min-w-[1200px]">
                 <colgroup>
-                  <col className="w-[16%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[12%]" />
+                  <col className="w-[15%]" />
                   <col className="w-[12%]" />
                   <col className="w-[12%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[7%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[8%]" />
+                  <col className="w-[12%]" />
                 </colgroup>
                 <TableHeader>
                   <TableRow>
@@ -182,11 +187,17 @@ export default function PaymentGroupsPage() {
                         <TableCell className="text-right">{formatDisplayCurrency(group.totalPaid)}</TableCell>
                         <TableCell className="text-right">{formatDisplayCurrency(group.totalRemaining)}</TableCell>
                         <TableCell className="text-center">
-                          {getProgressBadge(group.paidInstallments, group.totalInstallments)}
+                          {getProgressBadge(group)}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end">
                             <PaymentGroupEditDialog group={group} onSuccess={loadGroups} />
+                            {group.openInstallments > 0 && (
+                              <PaymentGroupRenegotiateDialog group={group} onSuccess={loadGroups} />
+                            )}
+                            {group.futureInstallments + group.overdueInstallments > 0 && (
+                              <PaymentGroupCancelDialog group={group} onSuccess={loadGroups} />
+                            )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive hover:text-destructive">

@@ -145,6 +145,10 @@ erDiagram
     clients ||--o{ payments : "recebe"
     payment_groups ||--o{ payments : "divide em parcelas"
     payments ||--o| boletos : "pode ter"
+    payment_groups ||--o{ renegotiations : "tem acordos"
+    renegotiations |o--o{ payments : "substitui e cria"
+    payment_groups ||--o{ contract_terminations : "cancelado com multa"
+    contract_terminations |o--o{ payments : "cancela e cobra"
     payment_groups |o--o{ whatsapp_messages : "registra contatos"
 
     clients {
@@ -177,6 +181,11 @@ erDiagram
         date due_date
         date payment_date
         varchar payment_status
+        bigint closed_by_renegotiation FK
+        bigint created_by_renegotiation FK
+        date closed_at
+        varchar closed_reason
+        date expected_payment_date
     }
     boletos {
         bigint id PK
@@ -246,6 +255,10 @@ stateDiagram-v2
     PENDING --> OVERDUE: job diário, após o vencimento
     PENDING --> PAID: paga até o vencimento
     OVERDUE --> PAID_LATE: paga com atraso
+    PENDING --> RENEGOTIATED: acordo
+    OVERDUE --> RENEGOTIATED: acordo
+    PENDING --> CANCELED: cancelada
+    OVERDUE --> CANCELED: cancelada
     PAID --> PENDING: pagamento desfeito
     PAID_LATE --> OVERDUE: pagamento desfeito
 ```
@@ -254,7 +267,7 @@ stateDiagram-v2
 - Editar datas de uma parcela também recalcula o status.
 - Se o vencimento cai em dia não útil, a parcela pode ser paga sem multa até o [próximo dia útil](#dias-úteis).
 - As datas seguem sempre o horário de São Paulo, qualquer que seja o fuso do servidor.
-- `CANCELED` existe no código, mas nenhum fluxo atual o atribui.
+- `RENEGOTIATED` e `CANCELED` são só histórico: não aceitam edição nem baixa, e não entram nos totais. Reabrir recalcula o status pela data.
 
 ### Atualização diária de atrasos
 
@@ -284,6 +297,19 @@ Quando o vencimento cai em fim de semana ou feriado, a parcela pode ser paga at�
 - `BusinessCalendar` contém os feriados nacionais e os municipais de Patrocínio (MG): 7 de abril, Corpus Christi, 15 de agosto e 8 de setembro. Pontos facultativos, como o Carnaval, contam como dia útil.
 - O job diário devolve para `PENDING` a parcela marcada como `OVERDUE` que ainda está no prazo.
 - Parcelas já pagas não são alteradas. O relatório usa o valor gravado nelas. Editar uma delas recalcula o status e o valor pela regra atual.
+
+### Renegociação e cancelamento
+
+A renegociação vale para o contrato inteiro. O saldo devedor soma as parcelas atrasadas, com multa e juros até o dia, e as que ainda vão vencer, pelo valor original. O acordo troca todas elas por novas parcelas, numeradas de novo.
+
+- Cada acordo é um registro em `renegotiations`. As parcelas antigas viram `RENEGOTIATED` e apontam para ele em `closed_by_renegotiation`; as novas, em `created_by_renegotiation`.
+- O total do acordo pode ser maior ou menor que o saldo devedor. `renegotiations` guarda os dois (`balance_value` e `total_value`), e as novas parcelas somam o total. Se uma delas atrasar, multa e juros incidem sobre o valor dela.
+- Boletos emitidos pelo sistema são cancelados antes no banco. Se o banco recusar, nenhuma parcela muda.
+- Desfazer o acordo exclui as novas parcelas e devolve as antigas à cobrança. Só é possível enquanto as novas estiverem todas em aberto.
+- Cancelar um contrato cancela as parcelas a vencer. As pagas ficam no histórico. Se houver atrasadas, quem cancela decide, caso a caso, se elas continuam em cobrança ou também são canceladas.
+- O cancelamento pode ter multa de rescisão: um percentual sobre a soma das parcelas a vencer, sem as atrasadas (`terminationFeeBase`). Ela vira uma cobrança nova, com vencimento próprio, e `contract_terminations` guarda a base, o percentual e o valor. Não conta como parcela do contrato, mas entra no saldo devedor. Se atrasar, tem multa e juros como as parcelas.
+- Desfazer um cancelamento com multa de rescisão reabre todas as parcelas canceladas com ela e exclui a multa. Se a multa já foi paga ou renegociada, não é possível. Sem multa, cada parcela é reaberta separadamente.
+- Excluir continua apagando tudo.
 
 ### Geração de boletos
 

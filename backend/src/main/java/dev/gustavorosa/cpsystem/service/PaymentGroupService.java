@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
@@ -49,19 +51,40 @@ public class PaymentGroupService {
 
         int paidInstallments = (int) payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PAID || p.getPaymentStatus() == PaymentStatus.PAID_LATE)
+                .filter(p -> !p.isTerminationFee())
                 .count();
 
         String payerName = payments.isEmpty() ? null : payments.get(0).getPayerName();
-        BigDecimal monthlyValue = payments.isEmpty() ? BigDecimal.ZERO : payments.get(0).getOriginalValue();
+        // The first one created has the contract's value; installments of an agreement come later
+        BigDecimal monthlyValue = payments.stream()
+                .min(Comparator.comparing(Payment::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(Payment::getOriginalValue)
+                .orElse(BigDecimal.ZERO);
+        // A renegotiated installment is counted through the ones that replaced it
+        int totalInstallments = (int) payments.stream()
+                .filter(p -> p.getPaymentStatus() != PaymentStatus.RENEGOTIATED && !p.isTerminationFee())
+                .count();
+        int openInstallments = (int) payments.stream().filter(Payment::isOpen).count();
+        LocalDate today = LocalDate.now();
+        List<Payment> future = payments.stream()
+                .filter(p -> p.isOpen() && !p.isTerminationFee() && !p.isLateOn(today)).toList();
+        List<Payment> overdue = payments.stream()
+                .filter(p -> p.isOpen() && !p.isTerminationFee() && p.isLateOn(today)).toList();
+        boolean canceled = future.isEmpty()
+                && payments.stream().anyMatch(p -> p.getPaymentStatus() == PaymentStatus.CANCELED);
 
         BigDecimal totalPaid = payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.PAID || p.getPaymentStatus() == PaymentStatus.PAID_LATE)
                 .map(p -> p.getOverdueValue() != null ? p.getOverdueValue() : p.getOriginalValue())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        BigDecimal totalOverdue = payments.stream()
+                .filter(p -> p.isOpen() && p.isLateOn(today))
+                .map(p -> p.amountDueOn(today))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalRemaining = payments.stream()
-                .filter(p -> p.getPaymentStatus() == PaymentStatus.PENDING || p.getPaymentStatus() == PaymentStatus.OVERDUE)
-                .map(p -> p.getOverdueValue() != null ? p.getOverdueValue() : p.getOriginalValue())
+                .filter(Payment::isOpen)
+                .map(p -> p.amountDueOn(today))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return new PaymentGroupResponse(
@@ -72,16 +95,27 @@ public class PaymentGroupService {
                 group.getClient().getId(),
                 group.getPayerDocument(),
                 group.getPayerPhone(),
-                group.getTotalInstallments(),
+                payments.isEmpty() ? group.getTotalInstallments() : totalInstallments,
                 paidInstallments,
+                openInstallments,
+                future.size(),
+                amountDue(future, today),
+                overdue.size(),
+                amountDue(overdue, today),
+                canceled,
                 group.getLateFeeRate(),
                 group.getMonthlyInterestRate(),
                 monthlyValue,
                 totalPaid,
+                totalOverdue,
                 totalRemaining,
                 group.getCreationDate(),
                 group.getObservation()
         );
+    }
+
+    private static BigDecimal amountDue(List<Payment> payments, LocalDate date) {
+        return payments.stream().map(p -> p.amountDueOn(date)).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** Corrects the payer's data; the new phone is used from now on to match WhatsApp contacts. */

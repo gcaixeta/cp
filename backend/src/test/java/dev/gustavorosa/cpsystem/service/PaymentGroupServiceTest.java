@@ -63,6 +63,24 @@ class PaymentGroupServiceTest {
     }
 
     @Test
+    void findAllPaymentGroups_shouldLeaveRenegotiatedAndCancelledOutOfTheTotals() {
+        PaymentGroup group = createMockGroup(1L, "Grupo A");
+        List<Payment> payments = createMockPayments(group); // 1 PAID, 1 OVERDUE, 1 PENDING
+        payments.get(1).setPaymentStatus(PaymentStatus.RENEGOTIATED);
+        payments.get(2).setPaymentStatus(PaymentStatus.CANCELED);
+        when(paymentGroupRepository.findAll()).thenReturn(List.of(group));
+        when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
+
+        PaymentGroupResponse response = paymentGroupService.findAllPaymentGroups(null).get(0);
+
+        assertEquals(2, response.totalInstallments());
+        assertEquals(1, response.paidInstallments());
+        assertEquals(0, response.openInstallments());
+        assertTrue(response.canceled());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.totalRemaining()));
+    }
+
+    @Test
     void findAllPaymentGroups_shouldFilterByClient_whenClientIdProvided() {
         PaymentGroup group = createMockGroup(1L, "Grupo B");
         List<Payment> payments = createMockPayments(group);
@@ -116,15 +134,20 @@ class PaymentGroupServiceTest {
     @Test
     void findAllPaymentGroups_shouldCalculateTotalRemainingCorrectly() {
         PaymentGroup group = createMockGroup(1L, "Grupo E");
+        group.setLateFeeRate(new BigDecimal("0.10"));
+        group.setMonthlyInterestRate(BigDecimal.ZERO);
         List<Payment> payments = createMockPayments(group);
+        payments.get(1).setDueDate(LocalDate.now().minusDays(15));
 
         when(paymentGroupRepository.findAll()).thenReturn(List.of(group));
         when(paymentRepository.findByPaymentGroupId(1L)).thenReturn(payments);
 
         PaymentGroupResponse response = paymentGroupService.findAllPaymentGroups(null).get(0);
 
-        // OVERDUE (overdueValue=600) + PENDING (originalValue=500) = 1100
-        assertEquals(0, new BigDecimal("1100.00").compareTo(response.totalRemaining()));
+        // Recalculado hoje: atrasada 500 + 10% de multa, mais 500 a vencer
+        assertEquals(0, new BigDecimal("550.00").compareTo(response.totalOverdue()));
+        assertEquals(1, response.futureInstallments());
+        assertEquals(0, new BigDecimal("1050.00").compareTo(response.totalRemaining()));
     }
 
     @Test

@@ -39,6 +39,8 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 | `GET` | `/v1/payment-group` | Lista. Filtro: `clientId` |
 | `POST` | `/v1/payment-group` | Cria o contrato e as parcelas. Com `generateBoletos: true`, gera os boletos |
 | `PUT` | `/v1/payment-group/{id}` | Atualiza `payerName`, `payerPhone` ou `observation` |
+| `POST` | `/v1/payment-group/{id}/renegotiate` | Substitui todas as parcelas em aberto por `installments` (`dueDate`, `value`), que devem somar `totalValue`, o total do acordo. Ele pode ser diferente do `totalRemaining`. Opcional: `reason` |
+| `POST` | `/v1/payment-group/{id}/cancel` | Cancela as parcelas a vencer e mantém as pagas. Se houver atrasadas, `cancelOverdue` é obrigatório: `true` cancela também as atrasadas, `false` as mantém em cobrança, e sem ele a resposta é `409`. Opcionais: `reason` e a multa de rescisão, com `terminationFeeRate` (fração, `0.10` = 10%, sobre as parcelas a vencer) e `terminationFeeDueDate`, obrigatório quando há multa |
 | `DELETE` | `/v1/payment-group/{id}` | Cancela no banco os boletos em aberto e exclui o contrato e as parcelas |
 
 ## Parcelas
@@ -47,7 +49,9 @@ As rotas de WhatsApp usam `clients`, no plural. As datas seguem `AAAA-MM-DD`; se
 |---|---|---|
 | `GET` | `/v1/payment` | Parcelas do mês, com os atrasos do mesmo contrato agrupados. Filtros: `clientId`, `status`, `month`, `year`. `status=PAID` inclui as pagas com atraso |
 | `GET` | `/v1/payment/all` | Todas, sem filtro |
-| `PUT` | `/v1/payment/{id}` | Atualiza valor, datas ou observação |
+| `PUT` | `/v1/payment/{id}` | Corrige valor, datas ou observação, e registra a previsão em `expectedPaymentDate` (`clearExpectedPaymentDate: true` apaga) |
+| `POST` | `/v1/payment/{id}/cancel` | Cancela a parcela e mantém o histórico. Opcional: `reason` |
+| `POST` | `/v1/payment/{id}/reopen` | Desfaz o cancelamento da parcela (se teve multa de rescisão, o do contrato inteiro) ou, se foi renegociada, o acordo inteiro, enquanto as parcelas dele estiverem em aberto |
 | `PATCH` | `/v1/payment/{id}/mark-as-paid` | Marca como paga hoje |
 | `PATCH` | `/v1/payment/{id}/revert-to-pending` | Desfaz o pagamento |
 
